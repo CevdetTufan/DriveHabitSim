@@ -1,0 +1,20 @@
+# .NET Build & IDE Artifacts
+bin/
+obj/
+out/
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+TestResults/
+BenchmarkDotNet.Artifacts/
+project.lock.json
+*.nuget.props
+*.nuget.targets
+
+# OS & Temp
+.DS_Store
+Thumbs.db
+_tmp_*/

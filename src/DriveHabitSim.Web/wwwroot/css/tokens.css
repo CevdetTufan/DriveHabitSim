@@ -1,0 +1,36 @@
+:root {
+    --bg-canvas: #0B0F17;
+    --bg-surface: rgba(18, 23, 34, 0.90);
+    --bg-surface-solid: #121722;
+    --bg-elevated: #1A2130;
+    --bg-hover: #222B3E;
+
+    --border-subtle: #242C3D;
+    --border-strong: #334057;
+
+    --text-primary: #F1F5F9;
+    --text-secondary: #94A3B8;
+    --text-muted: #64748B;
+
+    --accent-primary: #E5A910;
+    --accent-hover: #F2BA29;
+    --accent-text: #0B0F17;
+
+    --status-ok: #22C55E;
+    --status-warn: #F59E0B;
+    --status-danger: #EF4444;
+    --status-info: #38BDF8;
+
+    --radius-sm: 4px;
+    --radius-md: 6px;
+
+    --space-1: 4px;
+    --space-2: 8px;
+    --space-3: 12px;
+    --space-4: 16px;
+    --space-5: 20px;
+    --space-6: 24px;
+
+    --font-sans: 'Inter', 'Segoe UI', system-ui, -apple-system, sans-serif;
+    --font-mono: 'JetBrains Mono', 'Cascadia Mono', Consolas, monospace;
+}

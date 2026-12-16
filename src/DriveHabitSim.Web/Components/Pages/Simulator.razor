@@ -1,0 +1,509 @@
+@attribute [Route(AppRoutes.Home)]
+@rendermode InteractiveServer
+@implements IAsyncDisposable
+@inject ILocalizationService L
+@inject IJSRuntime JsRuntime
+@inject IServiceScopeFactory ScopeFactory
+@inject DrivingCoachSessionService CoachSession
+
+<PageTitle>@L.Get(LocalizationKeys.AppTitle)</PageTitle>
+
+<div class="sim-shell">
+    <canvas id="@CanvasElementId" class="sim-canvas" aria-label="@L.Get(LocalizationKeys.AppTitle)"></canvas>
+
+    @if (!string.IsNullOrEmpty(WebGlErrorMessage))
+    {
+        <div class="error-overlay" role="alert">
+            <span>@WebGlErrorMessage</span>
+        </div>
+    }
+
+    <!-- Top Instrument Bar -->
+    <header class="hud-topbar">
+        <div class="hud-group">
+            <div class="brand-mark">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#E5A910" stroke-width="2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="9" />
+                    <circle cx="12" cy="12" r="2.5" />
+                    <path d="M3.5 10h6M14.5 10h6M12 14.5v6" />
+                </svg>
+                <span class="brand-title">@L.Get(LocalizationKeys.AppTitle)</span>
+            </div>
+
+            <div class="segmented" role="group" aria-label="@L.Get(LocalizationKeys.AppSubtitle)">
+                <button type="button" class="seg-btn @(ActiveMode == DriveMode.FreeDriveCity ? "active" : "")" @onclick="() => SelectDriveModeAsync(DriveMode.FreeDriveCity)">
+                    @L.Get(LocalizationKeys.ModeFreeDrive)
+                </button>
+                <button type="button" class="seg-btn @(ActiveMode == DriveMode.LaneChangeDrill ? "active" : "")" @onclick="() => SelectDriveModeAsync(DriveMode.LaneChangeDrill)">
+                    @L.Get(LocalizationKeys.ModeLaneChange)
+                </button>
+                <button type="button" class="seg-btn @(ActiveMode == DriveMode.ReverseParkingDrill ? "active" : "")" @onclick="() => SelectDriveModeAsync(DriveMode.ReverseParkingDrill)">
+                    @L.Get(LocalizationKeys.ModeReverseParking)
+                </button>
+                <button type="button" class="seg-btn @(ActiveMode == DriveMode.HighwayCruise ? "active" : "")" @onclick="() => SelectDriveModeAsync(DriveMode.HighwayCruise)">
+                    @L.Get(LocalizationKeys.ModeHighway)
+                </button>
+            </div>
+
+            <div class="segmented" role="group">
+                <button type="button" class="seg-btn @(ActiveTransmission == TransmissionMode.Automatic ? "active" : "")" @onclick="() => SelectTransmissionAsync(TransmissionMode.Automatic)">
+                    @L.Get(LocalizationKeys.TransmissionAuto)
+                </button>
+                <button type="button" class="seg-btn @(ActiveTransmission == TransmissionMode.Manual ? "active" : "")" @onclick="() => SelectTransmissionAsync(TransmissionMode.Manual)">
+                    @L.Get(LocalizationKeys.TransmissionManual)
+                </button>
+            </div>
+        </div>
+
+        <div class="hud-group">
+            <div class="score-pill">
+                <span class="score-label">@L.Get(LocalizationKeys.HudScore)</span>
+                <span class="score-value tabular @GetScoreClass(CoachState.OverallScore)">@CoachState.OverallScore</span>
+            </div>
+
+            <button type="button" class="hud-btn @(LatestTelemetry.ActiveMirrorGlance == MirrorFocus.Left ? "active-mirror" : "")" @onclick="() => GlanceMirrorAsync(MirrorFocus.Left)">
+                @L.Get(LocalizationKeys.MirrorLeft)
+            </button>
+            <button type="button" class="hud-btn @(LatestTelemetry.ActiveMirrorGlance == MirrorFocus.Center ? "active-mirror" : "")" @onclick="() => GlanceMirrorAsync(MirrorFocus.Center)">
+                @L.Get(LocalizationKeys.MirrorCenter)
+            </button>
+            <button type="button" class="hud-btn @(LatestTelemetry.ActiveMirrorGlance == MirrorFocus.Right ? "active-mirror" : "")" @onclick="() => GlanceMirrorAsync(MirrorFocus.Right)">
+                @L.Get(LocalizationKeys.MirrorRight)
+            </button>
+
+            <button type="button" class="hud-btn @(ShowMapModal ? "active-mirror" : "")" @onclick="ToggleMapModal">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6" />
+                    <line x1="8" y1="2" x2="8" y2="18" />
+                    <line x1="16" y1="6" x2="16" y2="22" />
+                </svg>
+                @L.Get(LocalizationKeys.ButtonMap)
+            </button>
+
+            <button type="button" class="hud-btn" @onclick="ToggleCalibrationPanel" aria-expanded="@ShowCalibration">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6" />
+                </svg>
+                @L.Get(LocalizationKeys.MirrorCalibrate)
+            </button>
+
+            <button type="button" class="hud-btn" @onclick="ToggleControlsPanel" aria-expanded="@ShowControls">
+                @L.Get(LocalizationKeys.ButtonControls)
+            </button>
+
+            <button type="button" class="hud-btn" @onclick="ToggleMuteAsync" title="@L.Get(IsMuted ? LocalizationKeys.ButtonUnmute : LocalizationKeys.ButtonMute)">
+                @if (IsMuted)
+                {
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M11 5L6 9H2v6h4l5 4V5zM23 9l-6 6M17 9l6 6" />
+                    </svg>
+                }
+                else
+                {
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                        <path d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14" />
+                    </svg>
+                }
+            </button>
+
+            <button type="button" class="hud-btn" @onclick="ResetPositionAsync">
+                @L.Get(LocalizationKeys.ButtonResetPosition)
+            </button>
+
+            <button type="button" class="hud-btn" @onclick="ToggleLanguage">
+                @LanguageButtonText
+            </button>
+
+            <button type="button" class="hud-btn hud-btn-primary" @onclick="FinishAndOpenReportAsync" disabled="@IsBusy">
+                @L.Get(LocalizationKeys.ButtonFinishSession)
+            </button>
+        </div>
+    </header>
+
+    <!-- Live Driving Habit Coaching Banner -->
+    <div class="coach-banner @GetSeverityCss(CoachState.LatestEvent?.Severity)" role="status" aria-live="polite">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="12" cy="12" r="10" />
+            <path d="M12 16v-4M12 8h.01" />
+        </svg>
+        <span>@GetCoachingBannerText()</span>
+    </div>
+
+    <!-- Contextual Fuel Pump Card (shown at OtoPetrol pumps) -->
+    @if (LatestTelemetry.IsNearFuelPump)
+    {
+        <div class="fuel-pump-card" role="region" aria-label="@L.Get(LocalizationKeys.HudRefuelPrompt)">
+            <div class="fuel-pump-head">
+                <span class="panel-title">@L.Get(LocalizationKeys.HudRefuelPrompt)</span>
+                <span class="tabular fuel-liters">@($"{LatestTelemetry.FuelLiters:0.0} / 39.0 L")</span>
+            </div>
+            <div class="progress-bg">
+                <div class="progress-fill" style="width: @($"{Math.Clamp(LatestTelemetry.FuelPercent, 0, 100):0}%")"></div>
+            </div>
+            @if (LatestTelemetry.SpeedKmh > 2.5)
+            {
+                <span class="drill-note">@L.Get(LocalizationKeys.HudRefuelStopFirst)</span>
+            }
+            else if (LatestTelemetry.IsRefueling)
+            {
+                <span class="drill-note score-ok">@L.Get(LocalizationKeys.HudRefuelingNow)</span>
+            }
+            else
+            {
+                <button type="button" class="hud-btn hud-btn-primary" @onclick="TriggerRefuelAsync">
+                    @L.Get(LocalizationKeys.HudRefuelAction)
+                </button>
+            }
+        </div>
+    }
+
+    <!-- Bottom-Left Steering & Habit Telemetry Strip -->
+    <aside class="telemetry-strip">
+        <div class="steer-header">
+            <span class="micro-label">@L.Get(LocalizationKeys.HudSteeringAngle)</span>
+            <div>
+                <span class="steer-readout tabular">@FormatSignedDegrees(LatestTelemetry.SteeringWheelDegrees)</span>
+                <span class="steer-sub tabular">@FormatSteeringTurns(LatestTelemetry.SteeringWheelDegrees)</span>
+            </div>
+        </div>
+
+        <div class="steer-track" aria-hidden="true">
+            <div class="steer-center-notch"></div>
+            <div class="steer-marker" style="left: @FormatSteerMarkerPercent(LatestTelemetry.SteeringWheelDegrees)%"></div>
+        </div>
+
+        <div class="pedal-grid">
+            <div class="pedal-bar-wrap">
+                <div class="slider-label-row">
+                    <span class="micro-label">@L.Get(LocalizationKeys.HudThrottle)</span>
+                    <span class="tabular">@($"{Math.Round(LatestTelemetry.Throttle * 100)}%")</span>
+                </div>
+                <div class="pedal-bar-bg">
+                    <div class="pedal-fill-throttle" style="width: @($"{Math.Round(LatestTelemetry.Throttle * 100)}%")"></div>
+                </div>
+            </div>
+            <div class="pedal-bar-wrap">
+                <div class="slider-label-row">
+                    <span class="micro-label">@L.Get(LocalizationKeys.HudBrake)</span>
+                    <span class="tabular">@($"{Math.Round(LatestTelemetry.Brake * 100)}%")</span>
+                </div>
+                <div class="pedal-bar-bg">
+                    <div class="pedal-fill-brake" style="width: @($"{Math.Round(LatestTelemetry.Brake * 100)}%")"></div>
+                </div>
+            </div>
+        </div>
+
+        <div class="metrics-row">
+            <div class="metric-cell">
+                <span class="micro-label">@L.Get(LocalizationKeys.HudGearLabel)</span>
+                <span class="metric-val tabular">@LatestTelemetry.Gear</span>
+            </div>
+            <div class="metric-cell">
+                <span class="micro-label">@L.Get(LocalizationKeys.HudSpeedLimit)</span>
+                <span class="metric-val tabular">@LatestTelemetry.SpeedLimitKmh @L.Get(LocalizationKeys.HudSpeedUnit)</span>
+            </div>
+            <div class="metric-cell">
+                <span class="micro-label">@L.Get(LocalizationKeys.HudFollowingDistance)</span>
+                <span class="metric-val tabular">@FormatHeadway(LatestTelemetry.SpeedKmh, LatestTelemetry.LeadVehicleDistanceMeters)</span>
+            </div>
+            <div class="metric-cell">
+                <span class="micro-label">@L.Get(LocalizationKeys.HudMirrorTimer)</span>
+                <span class="metric-val tabular">@($"{LatestTelemetry.SecondsSinceLastMirrorCheck:0.0}{L.Get(LocalizationKeys.HudSecondsSuffix)}")</span>
+            </div>
+        </div>
+
+        <div class="fuel-row">
+            <div class="slider-label-row">
+                <span class="micro-label">@L.Get(LocalizationKeys.HudFuel) · @(LatestTelemetry.OnHighway ? L.Get(LocalizationKeys.HudOnHighway) : L.Get(LocalizationKeys.HudInCity))</span>
+                <span class="tabular @(LatestTelemetry.FuelPercent < 20 ? "score-warn" : "")">@($"{LatestTelemetry.FuelPercent:0}% ({LatestTelemetry.FuelLiters:0.0}L)")</span>
+            </div>
+            <div class="pedal-bar-bg">
+                <div class="fuel-fill @(LatestTelemetry.FuelPercent < 20 ? "fuel-low" : "")" style="width: @($"{Math.Clamp(LatestTelemetry.FuelPercent, 0, 100):0}%")"></div>
+            </div>
+            @if (LatestTelemetry.DestinationDistanceMeters.HasValue)
+            {
+                <div class="slider-label-row">
+                    <span class="micro-label">@L.Get(LocalizationKeys.HudDestination)</span>
+                    <span class="tabular">@($"{LatestTelemetry.DestinationDistanceMeters:0} m")</span>
+                </div>
+            }
+        </div>
+
+        <div class="drill-note">
+            @GetActiveDrillPrompt()
+        </div>
+    </aside>
+
+    <!-- Mirror & Ergonomics Calibration Popover -->
+    @if (ShowCalibration)
+    {
+        <section class="popover-panel" aria-label="@L.Get(LocalizationKeys.MirrorCalibrate)">
+            <div class="panel-header">
+                <span class="panel-title">@L.Get(LocalizationKeys.MirrorCalibrate)</span>
+                <button type="button" class="hud-btn" @onclick="ToggleCalibrationPanel">@L.Get(LocalizationKeys.ButtonClose)</button>
+            </div>
+
+            <div class="slider-row">
+                <div class="slider-label-row">
+                    <span>@L.Get(LocalizationKeys.MirrorLeftYaw)</span>
+                    <span class="tabular">@($"{LeftYawDeg:+0;-0;0}°")</span>
+                </div>
+                <input class="slider-input" type="range" min="-15" max="15" step="1" value="@LeftYawDeg" @oninput="OnLeftYawChanged" />
+            </div>
+
+            <div class="slider-row">
+                <div class="slider-label-row">
+                    <span>@L.Get(LocalizationKeys.MirrorLeftPitch)</span>
+                    <span class="tabular">@($"{LeftPitchDeg:+0;-0;0}°")</span>
+                </div>
+                <input class="slider-input" type="range" min="-10" max="10" step="1" value="@LeftPitchDeg" @oninput="OnLeftPitchChanged" />
+            </div>
+
+            <div class="slider-row">
+                <div class="slider-label-row">
+                    <span>@L.Get(LocalizationKeys.MirrorCenterYaw)</span>
+                    <span class="tabular">@($"{CenterYawDeg:+0;-0;0}°")</span>
+                </div>
+                <input class="slider-input" type="range" min="-12" max="12" step="1" value="@CenterYawDeg" @oninput="OnCenterYawChanged" />
+            </div>
+
+            <div class="slider-row">
+                <div class="slider-label-row">
+                    <span>@L.Get(LocalizationKeys.MirrorRightYaw)</span>
+                    <span class="tabular">@($"{RightYawDeg:+0;-0;0}°")</span>
+                </div>
+                <input class="slider-input" type="range" min="-15" max="15" step="1" value="@RightYawDeg" @oninput="OnRightYawChanged" />
+            </div>
+
+            <div class="slider-row">
+                <div class="slider-label-row">
+                    <span>@L.Get(LocalizationKeys.SeatHeight)</span>
+                    <span class="tabular">@($"{SeatHeightCm:+0;-0;0} cm")</span>
+                </div>
+                <input class="slider-input" type="range" min="-6" max="6" step="1" value="@SeatHeightCm" @oninput="OnSeatHeightChanged" />
+            </div>
+
+            <label class="checkbox-row">
+                <span>@L.Get(LocalizationKeys.MouseSteering)</span>
+                <input type="checkbox" checked="@MouseSteeringEnabled" @onchange="ToggleMouseSteeringAsync" />
+            </label>
+
+            <button type="button" class="hud-btn" @onclick="ResetCalibrationAsync">@L.Get(LocalizationKeys.ResetCalibration)</button>
+        </section>
+    }
+
+    <!-- Controls Reference Popover -->
+    @if (ShowControls)
+    {
+        <section class="popover-panel" aria-label="@L.Get(LocalizationKeys.ControlsTitle)">
+            <div class="panel-header">
+                <span class="panel-title">@L.Get(LocalizationKeys.ControlsTitle)</span>
+                <button type="button" class="hud-btn" @onclick="ToggleControlsPanel">@L.Get(LocalizationKeys.ButtonClose)</button>
+            </div>
+
+            <div class="controls-table">
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsThrottleBrake)</span><span class="kbd-badge">W / S</span></div>
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsSteer)</span><span class="kbd-badge">A / D</span></div>
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsSignals)</span><span class="kbd-badge">Q / E / H</span></div>
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsMirrors)</span><span class="kbd-badge">1 / 2 / 3</span></div>
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsGears)</span><span class="kbd-badge">Shift / Ctrl</span></div>
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsReverseAuto)</span><span class="kbd-badge">X</span></div>
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsHandbrake)</span><span class="kbd-badge">Space</span></div>
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsLightsHorn)</span><span class="kbd-badge">L / K</span></div>
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsMapRefuel)</span><span class="kbd-badge">N / F</span></div>
+                <div class="control-row"><span>@L.Get(LocalizationKeys.ControlsLookReset)</span><span class="kbd-badge">Drag / R</span></div>
+            </div>
+        </section>
+    }
+
+    <!-- Interactive Regional Map & GPS Navigation Modal -->
+    @if (ShowMapModal)
+    {
+        <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="@L.Get(LocalizationKeys.MapTitle)">
+            <div class="map-modal">
+                <div class="panel-header">
+                    <span class="panel-title">@L.Get(LocalizationKeys.MapTitle)</span>
+                    <div class="hud-group">
+                        <button type="button" class="hud-btn hud-btn-primary" @onclick="EnterHighwayFromMapAsync">@L.Get(LocalizationKeys.MapGoHighway)</button>
+                        <button type="button" class="hud-btn" @onclick="ToggleMapModal">@L.Get(LocalizationKeys.ButtonClose)</button>
+                    </div>
+                </div>
+
+                <div class="map-layout">
+                    <div class="map-canvas-wrap">
+                        <svg viewBox="0 0 560 440" class="world-map-svg" aria-label="@L.Get(LocalizationKeys.MapTitle)">
+                            <rect x="0" y="0" width="560" height="440" fill="#0B111C" />
+
+                            <!-- O-4 Motorway 6-lane Ring (x:-310..310, z:-400..-220) -->
+                            <rect x="57" y="48" width="446" height="122" rx="48" ry="48" fill="none" stroke="#334155" stroke-width="18" />
+                            <rect x="57" y="48" width="446" height="122" rx="48" ry="48" fill="none" stroke="#94A3B8" stroke-width="1.5" stroke-dasharray="6 4" />
+
+                            <!-- East & West Connector Ramps (x:±78, z:-220..-104) -->
+                            <line x1="224" y1="170" x2="224" y2="249" stroke="#475569" stroke-width="10" />
+                            <line x1="336" y1="170" x2="336" y2="249" stroke="#475569" stroke-width="10" />
+
+                            <!-- City Boulevard Ring (x:-177..177, z:-104..104) -->
+                            <rect x="153" y="249" width="254" height="142" rx="44" ry="44" fill="none" stroke="#334155" stroke-width="13" />
+                            <rect x="153" y="249" width="254" height="142" rx="44" ry="44" fill="none" stroke="#EAB308" stroke-width="1" />
+
+                            <!-- Parking Bay -->
+                            <rect x="245" y="395" width="62" height="18" rx="3" fill="#1D4ED8" />
+                            <text x="276" y="408" text-anchor="middle" fill="#FFFFFF" font-size="10" font-weight="700">P</text>
+
+                            <!-- OtoPetrol Station (x:144, z:-191 -> svg 384, 190) -->
+                            <rect x="358" y="177" width="52" height="22" rx="3" fill="#16A34A" />
+                            <text x="384" y="191" text-anchor="middle" fill="#FFFFFF" font-size="9" font-weight="700">PETROL</text>
+
+                            <!-- Active GPS Route Line -->
+                            @if (TryGetActiveDestinationSvg(out string destSvgX, out string destSvgY))
+                            {
+                                <line x1="@FormatMapX(LatestTelemetry.PlayerX)" y1="@FormatMapY(LatestTelemetry.PlayerZ)"
+                                      x2="@destSvgX" y2="@destSvgY"
+                                      stroke="#38BDF8" stroke-width="2.5" stroke-dasharray="6 4" />
+                                <circle cx="@destSvgX" cy="@destSvgY" r="6" fill="#EF4444" stroke="#FFFFFF" stroke-width="1.5" />
+                            }
+
+                            <!-- Live Nova V Marker -->
+                            <g transform="translate(@FormatMapX(LatestTelemetry.PlayerX), @FormatMapY(LatestTelemetry.PlayerZ)) rotate(@FormatMapRotationDeg(LatestTelemetry.PlayerYaw))">
+                                <polygon points="0,-9 7,7 0,3 -7,7" fill="#E5A910" stroke="#0B0F17" stroke-width="1.5" />
+                            </g>
+                        </svg>
+                    </div>
+
+                    <div class="map-sidebar">
+                        <span class="micro-label">@L.Get(LocalizationKeys.MapSelectDestination)</span>
+
+                        <button type="button" class="dest-card @(LatestTelemetry.ActiveDestination == DestinationType.FuelStation ? "active" : "")"
+                                @onclick="() => SelectDestinationAsync(DestinationType.FuelStation)">
+                            <span>@L.Get(LocalizationKeys.MapDestFuel)</span>
+                            <span class="tabular">@FormatDestinationDist(DestinationType.FuelStation)</span>
+                        </button>
+
+                        <button type="button" class="dest-card @(LatestTelemetry.ActiveDestination == DestinationType.Highway ? "active" : "")"
+                                @onclick="() => SelectDestinationAsync(DestinationType.Highway)">
+                            <span>@L.Get(LocalizationKeys.MapDestHighway)</span>
+                            <span class="tabular">@FormatDestinationDist(DestinationType.Highway)</span>
+                        </button>
+
+                        <button type="button" class="dest-card @(LatestTelemetry.ActiveDestination == DestinationType.ParkingBay ? "active" : "")"
+                                @onclick="() => SelectDestinationAsync(DestinationType.ParkingBay)">
+                            <span>@L.Get(LocalizationKeys.MapDestParking)</span>
+                            <span class="tabular">@FormatDestinationDist(DestinationType.ParkingBay)</span>
+                        </button>
+
+                        <button type="button" class="dest-card @(LatestTelemetry.ActiveDestination == DestinationType.CityCenter ? "active" : "")"
+                                @onclick="() => SelectDestinationAsync(DestinationType.CityCenter)">
+                            <span>@L.Get(LocalizationKeys.MapDestCity)</span>
+                            <span class="tabular">@FormatDestinationDist(DestinationType.CityCenter)</span>
+                        </button>
+
+                        <div class="map-legend">
+                            <div class="legend-item"><span class="legend-dot dot-hwy"></span><span>@L.Get(LocalizationKeys.MapLegendHighway)</span></div>
+                            <div class="legend-item"><span class="legend-dot dot-city"></span><span>@L.Get(LocalizationKeys.MapLegendCity)</span></div>
+                            <div class="legend-item"><span class="legend-dot dot-fuel"></span><span>@L.Get(LocalizationKeys.MapLegendFuel)</span></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+
+    <!-- Session Report & History Modal -->
+    @if (ShowReportModal && CurrentReport is not null)
+    {
+        <div class="modal-backdrop" role="dialog" aria-modal="true" aria-label="@L.Get(LocalizationKeys.ReportTitle)">
+            <div class="report-modal">
+                <div class="panel-header">
+                    <span class="panel-title">@L.Get(LocalizationKeys.ReportTitle)</span>
+                    <div class="hud-group">
+                        <button type="button" class="hud-btn hud-btn-primary" @onclick="StartNewSessionAsync">@L.Get(LocalizationKeys.ButtonNewSession)</button>
+                        <button type="button" class="hud-btn" @onclick="CloseReportModal">@L.Get(LocalizationKeys.ButtonClose)</button>
+                    </div>
+                </div>
+
+                <div class="summary-kpis">
+                    <div class="kpi-box">
+                        <span class="micro-label">@L.Get(LocalizationKeys.ReportOverallScore)</span>
+                        <span class="kpi-val tabular @GetScoreClass(CurrentReport.OverallScore)">@CurrentReport.OverallScore / 100</span>
+                    </div>
+                    <div class="kpi-box">
+                        <span class="micro-label">@L.Get(LocalizationKeys.ReportGrade)</span>
+                        <span class="kpi-val tabular">@CurrentReport.Grade</span>
+                    </div>
+                    <div class="kpi-box">
+                        <span class="micro-label">@L.Get(LocalizationKeys.ReportDuration)</span>
+                        <span class="kpi-val tabular">@FormatDuration(CurrentReport.DurationSeconds)</span>
+                    </div>
+                    <div class="kpi-box">
+                        <span class="micro-label">@L.Get(LocalizationKeys.ReportDistance)</span>
+                        <span class="kpi-val tabular">@($"{CurrentReport.DistanceMeters:0} m")</span>
+                    </div>
+                </div>
+
+                <div class="report-columns">
+                    <div class="breakdown-list">
+                        <span class="micro-label">@L.Get(LocalizationKeys.ReportCategoryBreakdown)</span>
+                        @foreach (var item in CurrentReport.Breakdowns)
+                        {
+                            <div @key="item.Category" class="breakdown-item">
+                                <div class="breakdown-meta">
+                                    <span>@L.Get(GetCategoryKey(item.Category))</span>
+                                    <span class="tabular">@item.Score%</span>
+                                </div>
+                                <div class="progress-bg">
+                                    <div class="progress-fill" style="width: @($"{item.Score}%")"></div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="events-list">
+                        <span class="micro-label">@L.Get(LocalizationKeys.ReportRecentEvents)</span>
+                        @if (CurrentReport.RecentEvents.Count == 0)
+                        {
+                            <span class="drill-note">@L.Get(LocalizationKeys.ReportNoEvents)</span>
+                        }
+                        else
+                        {
+                            @foreach (var evt in CurrentReport.RecentEvents)
+                            {
+                                <div @key="evt.Id" class="event-row @GetSeverityCss(evt.Severity)">
+                                    <span>@L.Get(evt.MessageKey)</span>
+                                    <span class="tabular">@($"{evt.ScoreDelta:+0;-0;0}")</span>
+                                </div>
+                            }
+                        }
+                    </div>
+                </div>
+
+                <div class="history-table">
+                    <span class="micro-label">@L.Get(LocalizationKeys.ReportHistoryTitle)</span>
+                    @if (IsLoadingHistory)
+                    {
+                        <span class="drill-note">@L.Get(LocalizationKeys.StateLoading)</span>
+                    }
+                    else if (!string.IsNullOrEmpty(HistoryErrorMessage))
+                    {
+                        <span class="drill-note score-danger">@HistoryErrorMessage</span>
+                    }
+                    else if (SessionHistory.Count == 0)
+                    {
+                        <span class="drill-note">@L.Get(LocalizationKeys.StateEmptyHistory)</span>
+                    }
+                    else
+                    {
+                        @foreach (var session in SessionHistory)
+                        {
+                            <div @key="session.Id" class="history-row">
+                                <span>@L.Get(GetModeKey(session.Mode))</span>
+                                <span class="tabular">@FormatDuration(session.DurationSeconds)</span>
+                                <span class="tabular">@($"{session.DistanceMeters:0} m")</span>
+                                <span class="tabular @GetScoreClass(session.OverallScore)">@session.OverallScore (@session.Grade)</span>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    }
+</div>
