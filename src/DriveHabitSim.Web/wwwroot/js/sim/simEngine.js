@@ -11,6 +11,54 @@ import { loadCarFbxTemplate } from "./carModelLoader.js";
 
 let activeInstance = null;
 
+function createDaylightEnvMap(renderer) {
+    const canvas = document.createElement("canvas");
+    canvas.width = 512;
+    canvas.height = 256;
+    const ctx = canvas.getContext("2d");
+
+    // Upper hemisphere: crisp daytime sky gradient
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, 128);
+    skyGrad.addColorStop(0.0, "#38bdf8");
+    skyGrad.addColorStop(0.55, "#bae6fd");
+    skyGrad.addColorStop(1.0, "#f1f5f9");
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, 512, 128);
+
+    // Lower hemisphere: road & turf ground bounce for realistic car paint undersides
+    const groundGrad = ctx.createLinearGradient(0, 128, 0, 256);
+    groundGrad.addColorStop(0.0, "#64748b");
+    groundGrad.addColorStop(0.25, "#334155");
+    groundGrad.addColorStop(1.0, "#1e293b");
+    ctx.fillStyle = groundGrad;
+    ctx.fillRect(0, 128, 512, 128);
+
+    // Bright horizon glint & sun disc reflection hotspot
+    const sunGrad = ctx.createRadialGradient(340, 62, 2, 340, 62, 48);
+    sunGrad.addColorStop(0.0, "rgba(255, 255, 255, 1.0)");
+    sunGrad.addColorStop(0.25, "rgba(254, 249, 195, 0.85)");
+    sunGrad.addColorStop(1.0, "rgba(255, 255, 255, 0.0)");
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(340, 62, 48, 0, Math.PI * 2);
+    ctx.fill();
+
+    const equirectTex = new THREE.CanvasTexture(canvas);
+    equirectTex.mapping = THREE.EquirectangularReflectionMapping;
+    equirectTex.colorSpace = THREE.SRGBColorSpace;
+
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    pmrem.compileEquirectangularShader();
+    const envRT = pmrem.fromEquirectangular(equirectTex);
+    equirectTex.dispose();
+    pmrem.dispose();
+
+    return {
+        texture: envRT.texture,
+        dispose: () => envRT.dispose()
+    };
+}
+
 export function initSimulator(canvasId, dotNetRef, options) {
     disposeSimulator();
 
@@ -35,26 +83,37 @@ export function initSimulator(canvasId, dotNetRef, options) {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.05;
+    renderer.toneMappingExposure = 1.15;
 
     const scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0xcbd5e1, 0.0022);
 
+    const envMap = createDaylightEnvMap(renderer);
+    scene.environment = envMap.texture;
+    scene.environmentIntensity = 1.05;
+
     // Lighting
-    const hemiLight = new THREE.HemisphereLight(0xe0f2fe, 0x334155, 0.92);
+    const hemiLight = new THREE.HemisphereLight(0xdbeafe, 0x475569, 1.05);
     scene.add(hemiLight);
 
-    const sunLight = new THREE.DirectionalLight(0xfffbeb, 1.75);
-    sunLight.position.set(85, 130, -65);
+    const sunLight = new THREE.DirectionalLight(0xfff8e7, 2.2);
+    sunLight.position.set(65, 110, -55);
     sunLight.castShadow = true;
     sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.bias = -0.0005;
     sunLight.shadow.camera.near = 10;
-    sunLight.shadow.camera.far = 420;
-    sunLight.shadow.camera.left = -210;
-    sunLight.shadow.camera.right = 210;
-    sunLight.shadow.camera.top = 180;
-    sunLight.shadow.camera.bottom = -180;
+    sunLight.shadow.camera.far = 300;
+    sunLight.shadow.camera.left = -120;
+    sunLight.shadow.camera.right = 120;
+    sunLight.shadow.camera.top = 120;
+    sunLight.shadow.camera.bottom = -120;
     scene.add(sunLight);
+    scene.add(sunLight.target);
+
+    // Opposite cool sky bounce so shaded flanks read with depth instead of flat dark silhouettes
+    const fillLight = new THREE.DirectionalLight(0xbfdbfe, 0.65);
+    fillLight.position.set(-70, 55, 75);
+    scene.add(fillLight);
 
     // Interior ambient fill so dashboard & steering wheel read crisply
     const cabinFill = new THREE.PointLight(0xf1f5f9, 0.9, 3.2);
@@ -141,12 +200,14 @@ export function initSimulator(canvasId, dotNetRef, options) {
             audio.playRefuelComplete();
         }
 
-        // Sync car root transform & keep sky centered on player
+        // Sync car root transform, keep sky centered on player & follow sun shadow frustum
         cockpit.carRoot.position.set(physics.x, 0, physics.z);
         cockpit.carRoot.rotation.y = physics.yaw;
         if (world.skyMesh) {
             world.skyMesh.position.set(physics.x, 0, physics.z);
         }
+        sunLight.position.set(physics.x + 65, 110, physics.z - 55);
+        sunLight.target.position.set(physics.x, 0, physics.z);
 
         // Smooth driver head glance animation
         const targetLook = input.getTargetCameraLook();
@@ -270,6 +331,7 @@ export function initSimulator(canvasId, dotNetRef, options) {
             audio.dispose();
             traffic.dispose();
             mirrors.dispose();
+            envMap.dispose();
             renderer.dispose();
         }
     };

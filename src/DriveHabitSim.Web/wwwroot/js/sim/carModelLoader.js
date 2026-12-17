@@ -7,23 +7,30 @@ const templateCache = new Map();
 function createPbrMaterialFromName(matName) {
     switch (matName) {
         case "NovaV_Paint_FlameRed":
-            return new THREE.MeshStandardMaterial({ color: 0xb81d24, roughness: 0.24, metalness: 0.56 });
+            return new THREE.MeshPhysicalMaterial({
+                color: 0xc81e28,
+                roughness: 0.22,
+                metalness: 0.42,
+                clearcoat: 1.0,
+                clearcoatRoughness: 0.08,
+                envMapIntensity: 1.35
+            });
         case "NovaV_GlossBlack":
-            return new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.16, metalness: 0.30 });
+            return new THREE.MeshStandardMaterial({ color: 0x0b0e14, roughness: 0.14, metalness: 0.35, envMapIntensity: 1.25 });
         case "NovaV_MatteTrim":
-            return new THREE.MeshStandardMaterial({ color: 0x161a22, roughness: 0.80, metalness: 0.05 });
+            return new THREE.MeshStandardMaterial({ color: 0x161a22, roughness: 0.84, metalness: 0.04, envMapIntensity: 0.35 });
         case "NovaV_TireRubber":
-            return new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.88, metalness: 0.02 });
+            return new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.90, metalness: 0.02, envMapIntensity: 0.25 });
         case "NovaV_AlloyRim":
-            return new THREE.MeshStandardMaterial({ color: 0xd1d5db, roughness: 0.22, metalness: 0.88 });
+            return new THREE.MeshStandardMaterial({ color: 0xdbe2ea, roughness: 0.18, metalness: 0.88, envMapIntensity: 1.30 });
         case "NovaV_AlloyDark":
-            return new THREE.MeshStandardMaterial({ color: 0x262a33, roughness: 0.34, metalness: 0.72 });
+            return new THREE.MeshStandardMaterial({ color: 0x262a33, roughness: 0.34, metalness: 0.72, envMapIntensity: 1.0 });
         case "NovaV_SatinChrome":
-            return new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.92 });
+            return new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.16, metalness: 0.92, envMapIntensity: 1.35 });
         case "NovaV_BrakeDisc":
-            return new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.36, metalness: 0.85 });
+            return new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.36, metalness: 0.85, envMapIntensity: 0.9 });
         case "NovaV_RedCaliper":
-            return new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.32, metalness: 0.30 });
+            return new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.32, metalness: 0.30, envMapIntensity: 0.8 });
         case "NovaV_TintedGlass":
             return new THREE.MeshStandardMaterial({
                 color: 0xdbeafe,
@@ -206,24 +213,30 @@ export function cloneExteriorForTraffic(template, bodyColorHex) {
     extClone.scale.copy(worldScale);
     container.add(extClone);
 
-    const bodyMat = new THREE.MeshStandardMaterial({
+    const bodyMat = new THREE.MeshPhysicalMaterial({
         color: bodyColorHex,
-        roughness: 0.26,
-        metalness: 0.55
+        roughness: 0.22,
+        metalness: 0.42,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.35
     });
     const tailMat = new THREE.MeshStandardMaterial({
         color: 0xdc2626,
         emissive: 0x7f1d1d,
-        emissiveIntensity: 0.85,
-        roughness: 0.20,
+        emissiveIntensity: 0.95,
+        roughness: 0.18,
         metalness: 0.1
     });
-    const smokedGlassMat = new THREE.MeshStandardMaterial({
-        color: 0x0f172a,
-        roughness: 0.08,
-        metalness: 0.65,
+    const smokedGlassMat = new THREE.MeshPhysicalMaterial({
+        color: 0x0b1220,
+        roughness: 0.06,
+        metalness: 0.15,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.04,
+        envMapIntensity: 1.5,
         transparent: true,
-        opacity: 0.78,
+        opacity: 0.72,
         side: THREE.DoubleSide
     });
 

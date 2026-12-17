@@ -2,7 +2,7 @@ import * as THREE from "../../vendor/three/three.module.js";
 import { CIRCUIT, HIGHWAY } from "./constants.js";
 import { cloneExteriorForTraffic } from "./carModelLoader.js";
 
-const CAR_COLORS = [0x334155, 0xe2e8f0, 0x1e3a8a, 0x475569, 0x0f766e, 0x7c2d12, 0x64748b];
+const CAR_COLORS = [0xe2e8f0, 0x2563eb, 0xdc2626, 0x059669, 0xf8fafc, 0x64748b, 0xd97706];
 
 function createAiCarMesh(colorHex) {
     const group = new THREE.Group();

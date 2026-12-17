@@ -37,7 +37,14 @@ export function buildVehicleCockpit(labels) {
     const exteriorBodyGroup = new THREE.Group();
     chassisRig.add(interiorOnlyGroup, exteriorBodyGroup);
 
-    const flameRedMat = new THREE.MeshStandardMaterial({ color: 0xb81d24, roughness: 0.28, metalness: 0.45 });
+    const flameRedMat = new THREE.MeshPhysicalMaterial({
+        color: 0xb81d24,
+        roughness: 0.22,
+        metalness: 0.42,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.3
+    });
     const leatherMat = new THREE.MeshStandardMaterial({ color: 0x161920, roughness: 0.62, metalness: 0.12 });
     const softDashMat = new THREE.MeshStandardMaterial({ color: 0x222630, roughness: 0.78, metalness: 0.05 });
     const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x12151c, roughness: 0.72, metalness: 0.08 });
