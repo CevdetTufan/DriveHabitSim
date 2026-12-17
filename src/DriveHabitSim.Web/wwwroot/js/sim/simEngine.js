@@ -81,6 +81,7 @@ export function initSimulator(canvasId, dotNetRef, options) {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(canvas.clientWidth || window.innerWidth, canvas.clientHeight || window.innerHeight, false);
     renderer.shadowMap.enabled = true;
+    renderer.shadowMap.autoUpdate = false;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
@@ -99,14 +100,14 @@ export function initSimulator(canvasId, dotNetRef, options) {
     const sunLight = new THREE.DirectionalLight(0xfff8e7, 2.2);
     sunLight.position.set(65, 110, -55);
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.mapSize.set(1024, 1024);
     sunLight.shadow.bias = -0.0005;
     sunLight.shadow.camera.near = 10;
-    sunLight.shadow.camera.far = 300;
-    sunLight.shadow.camera.left = -120;
-    sunLight.shadow.camera.right = 120;
-    sunLight.shadow.camera.top = 120;
-    sunLight.shadow.camera.bottom = -120;
+    sunLight.shadow.camera.far = 260;
+    sunLight.shadow.camera.left = -95;
+    sunLight.shadow.camera.right = 95;
+    sunLight.shadow.camera.top = 95;
+    sunLight.shadow.camera.bottom = -95;
     scene.add(sunLight);
     scene.add(sunLight.target);
 
@@ -244,8 +245,9 @@ export function initSimulator(canvasId, dotNetRef, options) {
             nowMs
         );
 
-        // Render mirrors first, then main cockpit view
+        // Render mirrors first (reusing cached shadow map), then update shadow map once for main render
         mirrors.renderMirrors(renderer, scene);
+        renderer.shadowMap.needsUpdate = true;
         renderer.render(scene, driverCam);
 
         // Dispatch telemetry to Blazor Habit Coach at 4 Hz
@@ -297,6 +299,8 @@ export function initSimulator(canvasId, dotNetRef, options) {
         }
     }
 
+    renderer.shadowMap.needsUpdate = true;
+    renderer.render(scene, driverCam);
     mirrors.renderMirrors(renderer, scene, true);
     rafId = requestAnimationFrame(tick);
 
@@ -304,6 +308,7 @@ export function initSimulator(canvasId, dotNetRef, options) {
         .then((template) => {
             if (disposed || !template) return;
             traffic.upgradeToFbxModels(template);
+            renderer.shadowMap.needsUpdate = true;
             mirrors.renderMirrors(renderer, scene, true);
         })
         .catch((err) => {

@@ -192,35 +192,182 @@ export function loadCarFbxTemplate(modelUrl = "/models/car.fbx") {
     return promise;
 }
 
-export function cloneExteriorForTraffic(template, bodyColorHex) {
-    const extSource = template.getObjectByName("ExteriorBody_Group");
-    if (!extSource) {
-        return null;
+const trafficPaintCache = new Map();
+let trafficSharedMaterials = null;
+
+function getTrafficSharedMaterials() {
+    if (trafficSharedMaterials) return trafficSharedMaterials;
+    trafficSharedMaterials = {
+        darkTrim: new THREE.MeshStandardMaterial({
+            color: 0x161a22,
+            roughness: 0.80,
+            metalness: 0.06,
+            envMapIntensity: 0.45
+        }),
+        alloy: new THREE.MeshStandardMaterial({
+            color: 0xdbe2ea,
+            roughness: 0.20,
+            metalness: 0.88,
+            envMapIntensity: 1.30
+        }),
+        glass: new THREE.MeshStandardMaterial({
+            color: 0x0b1220,
+            roughness: 0.08,
+            metalness: 0.35,
+            envMapIntensity: 1.50,
+            transparent: true,
+            opacity: 0.74,
+            side: THREE.DoubleSide
+        }),
+        headlight: new THREE.MeshStandardMaterial({
+            color: 0xffffff,
+            emissive: 0xfff7ed,
+            emissiveIntensity: 1.5,
+            roughness: 0.12,
+            metalness: 0.1
+        })
+    };
+    return trafficSharedMaterials;
+}
+
+function getTrafficPaintMaterial(bodyColorHex) {
+    if (trafficPaintCache.has(bodyColorHex)) {
+        return trafficPaintCache.get(bodyColorHex);
+    }
+    const mat = new THREE.MeshStandardMaterial({
+        color: bodyColorHex,
+        roughness: 0.18,
+        metalness: 0.45,
+        envMapIntensity: 1.45
+    });
+    trafficPaintCache.set(bodyColorHex, mat);
+    return mat;
+}
+
+function resolveTrafficBucket(matName) {
+    switch (matName) {
+        case "NovaV_Paint_FlameRed":
+            return "paint";
+        case "NovaV_AlloyRim":
+        case "NovaV_SatinChrome":
+        case "NovaV_BrakeDisc":
+        case "NovaV_LicensePlate":
+            return "alloy";
+        case "NovaV_TintedGlass":
+        case "NovaV_RearGlass":
+        case "NovaV_MirrorGlass":
+            return "glass";
+        case "NovaV_HeadlightLED":
+        case "NovaV_DRL_Strip":
+            return "headlight";
+        case "NovaV_TaillightLED":
+            return "taillight";
+        default:
+            return "darkTrim";
+    }
+}
+
+function mergeGeometriesBaked(meshes) {
+    if (meshes.length === 0) return null;
+
+    const prepared = [];
+    let totalVertices = 0;
+
+    for (const mesh of meshes) {
+        if (!mesh.geometry?.attributes?.position) continue;
+        const srcGeo = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
+        if (!srcGeo.attributes.normal) {
+            srcGeo.computeVertexNormals();
+        }
+        const posAttr = srcGeo.attributes.position;
+        const normAttr = srcGeo.attributes.normal;
+        prepared.push({
+            posAttr,
+            normAttr,
+            matrixWorld: mesh.matrixWorld,
+            count: posAttr.count
+        });
+        totalVertices += posAttr.count;
     }
 
-    // Copy world transform matrix from template down to ExteriorBody_Group
+    if (totalVertices === 0) return null;
+
+    const mergedPositions = new Float32Array(totalVertices * 3);
+    const mergedNormals = new Float32Array(totalVertices * 3);
+    const v = new THREE.Vector3();
+    const n = new THREE.Vector3();
+    const normalMatrix = new THREE.Matrix3();
+    let offset = 0;
+
+    for (const item of prepared) {
+        normalMatrix.getNormalMatrix(item.matrixWorld);
+        for (let i = 0; i < item.count; i++) {
+            v.fromBufferAttribute(item.posAttr, i).applyMatrix4(item.matrixWorld);
+            n.fromBufferAttribute(item.normAttr, i).applyMatrix3(normalMatrix).normalize();
+
+            const outIdx = (offset + i) * 3;
+            mergedPositions[outIdx] = v.x;
+            mergedPositions[outIdx + 1] = v.y;
+            mergedPositions[outIdx + 2] = v.z;
+
+            mergedNormals[outIdx] = n.x;
+            mergedNormals[outIdx + 1] = n.y;
+            mergedNormals[outIdx + 2] = n.z;
+        }
+        offset += item.count;
+    }
+
+    const mergedGeo = new THREE.BufferGeometry();
+    mergedGeo.setAttribute("position", new THREE.BufferAttribute(mergedPositions, 3));
+    mergedGeo.setAttribute("normal", new THREE.BufferAttribute(mergedNormals, 3));
+    mergedGeo.computeBoundingBox();
+    mergedGeo.computeBoundingSphere();
+    return mergedGeo;
+}
+
+export function buildMergedTrafficPrototype(template) {
+    if (template.userData.trafficProto) {
+        return template.userData.trafficProto;
+    }
+
+    const extSource = template.getObjectByName("ExteriorBody_Group");
+    if (!extSource) return null;
+
     template.updateMatrixWorld(true);
-    const extClone = extSource.clone(true);
+    const buckets = {
+        paint: [],
+        darkTrim: [],
+        alloy: [],
+        glass: [],
+        headlight: [],
+        taillight: []
+    };
 
-    // Apply the parent transforms of ExteriorBody_Group (ChassisRig cm->m & -PI/2 X rotation)
-    const container = new THREE.Group();
-    const worldPos = new THREE.Vector3();
-    const worldQuat = new THREE.Quaternion();
-    const worldScale = new THREE.Vector3();
-    extSource.matrixWorld.decompose(worldPos, worldQuat, worldScale);
-    extClone.position.copy(worldPos);
-    extClone.quaternion.copy(worldQuat);
-    extClone.scale.copy(worldScale);
-    container.add(extClone);
-
-    const bodyMat = new THREE.MeshPhysicalMaterial({
-        color: bodyColorHex,
-        roughness: 0.22,
-        metalness: 0.42,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.08,
-        envMapIntensity: 1.35
+    extSource.traverse((child) => {
+        if (!child.isMesh) return;
+        const firstMat = Array.isArray(child.material) ? child.material[0] : child.material;
+        const bucket = resolveTrafficBucket(firstMat?.name || "");
+        buckets[bucket].push(child);
     });
+
+    const proto = {
+        paint: mergeGeometriesBaked(buckets.paint),
+        darkTrim: mergeGeometriesBaked(buckets.darkTrim),
+        alloy: mergeGeometriesBaked(buckets.alloy),
+        glass: mergeGeometriesBaked(buckets.glass),
+        headlight: mergeGeometriesBaked(buckets.headlight),
+        taillight: mergeGeometriesBaked(buckets.taillight)
+    };
+    template.userData.trafficProto = proto;
+    return proto;
+}
+
+export function cloneExteriorForTraffic(template, bodyColorHex) {
+    const proto = buildMergedTrafficPrototype(template);
+    if (!proto) return null;
+
+    const shared = getTrafficSharedMaterials();
+    const bodyMat = getTrafficPaintMaterial(bodyColorHex);
     const tailMat = new THREE.MeshStandardMaterial({
         color: 0xdc2626,
         emissive: 0x7f1d1d,
@@ -228,29 +375,23 @@ export function cloneExteriorForTraffic(template, bodyColorHex) {
         roughness: 0.18,
         metalness: 0.1
     });
-    const smokedGlassMat = new THREE.MeshPhysicalMaterial({
-        color: 0x0b1220,
-        roughness: 0.06,
-        metalness: 0.15,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
-        envMapIntensity: 1.5,
-        transparent: true,
-        opacity: 0.72,
-        side: THREE.DoubleSide
-    });
 
-    extClone.traverse((child) => {
-        if (!child.isMesh || !child.material) return;
-        const matName = child.material.name || "";
-        if (matName === "NovaV_Paint_FlameRed") {
-            child.material = bodyMat;
-        } else if (matName === "NovaV_TaillightLED") {
-            child.material = tailMat;
-        } else if (matName === "NovaV_TintedGlass" || matName === "NovaV_RearGlass") {
-            child.material = smokedGlassMat;
-        }
-    });
+    const group = new THREE.Group();
 
-    return { group: container, tailMat };
+    const addBucketMesh = (geo, mat, castShadow) => {
+        if (!geo) return;
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.castShadow = castShadow;
+        mesh.receiveShadow = false;
+        group.add(mesh);
+    };
+
+    addBucketMesh(proto.paint, bodyMat, true);
+    addBucketMesh(proto.darkTrim, shared.darkTrim, false);
+    addBucketMesh(proto.alloy, shared.alloy, false);
+    addBucketMesh(proto.glass, shared.glass, false);
+    addBucketMesh(proto.headlight, shared.headlight, false);
+    addBucketMesh(proto.taillight, tailMat, false);
+
+    return { group, tailMat };
 }
