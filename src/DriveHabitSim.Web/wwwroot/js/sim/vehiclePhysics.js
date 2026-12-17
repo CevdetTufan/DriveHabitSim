@@ -49,6 +49,7 @@ export class VehiclePhysics {
         this.steerHoldTimer = 0;
         this.centerDetentTimer = 0;
         this.lastSteerAxisSign = 0;
+        this.steerKeyHoldSeconds = 0;
         this.frontWheelRad = 0;
         this.rpm = VEHICLE_SPECS.idleRpm;
         this.autoGear = "D";
@@ -185,12 +186,15 @@ export class VehiclePhysics {
             this.steerHoldTimer = 0;
             this.centerDetentTimer = 0;
             this.lastSteerAxisSign = 0;
+            this.steerKeyHoldSeconds = 0;
         } else if (Math.abs(input.steerAxis) > 0.01) {
             const axisSign = Math.sign(input.steerAxis);
             if (axisSign !== this.lastSteerAxisSign) {
                 this.centerDetentTimer = 0;
+                this.steerKeyHoldSeconds = 0;
                 this.lastSteerAxisSign = axisSign;
             }
+            this.steerKeyHoldSeconds += clampedDt;
 
             if (this.centerDetentTimer > 0) {
                 // Brief 0° center catch so tapping back toward straight stops cleanly at 0.0°
@@ -198,16 +202,32 @@ export class VehiclePhysics {
                 this.steeringWheelDeg = 0;
                 this.steeringWheelVelDeg = 0;
             } else {
-                const returningTowardCenter = axisSign === -Math.sign(this.steeringWheelDeg);
-                const baseRate = absSpeedKmh < 18
-                    ? 420
-                    : Math.max(160, 420 - absSpeedKmh * 2.4);
-                const turnRateDegPerSec = returningTowardCenter ? baseRate * 1.2 : baseRate;
+                const returningTowardCenter = Math.sign(this.steeringWheelDeg) !== 0 && axisSign === -Math.sign(this.steeringWheelDeg);
+                let baseRate;
+                if (absSpeedKmh < 15) {
+                    baseRate = 260;
+                } else if (absSpeedKmh <= 60) {
+                    baseRate = 260 - ((absSpeedKmh - 15) / 45) * 130;
+                } else {
+                    baseRate = Math.max(85, 130 - (absSpeedKmh - 60) * 1.1);
+                }
+                const holdRamp = 0.42 + 0.58 * Math.min(1, this.steerKeyHoldSeconds / 0.35);
+                const rampFactor = returningTowardCenter ? Math.max(0.75, holdRamp) : holdRamp;
+                const turnRateDegPerSec = baseRate * rampFactor * (returningTowardCenter ? 1.45 : 1.0);
                 const targetVel = input.steerAxis * turnRateDegPerSec;
                 this.steeringWheelVelDeg += (targetVel - this.steeringWheelVelDeg) * Math.min(1, clampedDt * 18);
 
                 const prevDeg = this.steeringWheelDeg;
-                const nextDeg = prevDeg + this.steeringWheelVelDeg * clampedDt;
+                let nextDeg = prevDeg + this.steeringWheelVelDeg * clampedDt;
+
+                const dynamicMaxDeg = absSpeedKmh <= 18
+                    ? VEHICLE_SPECS.maxSteeringWheelDeg
+                    : Math.max(120, VEHICLE_SPECS.maxSteeringWheelDeg - (absSpeedKmh - 18) * 5.2);
+                if (!returningTowardCenter && Math.abs(nextDeg) > dynamicMaxDeg) {
+                    nextDeg = Math.sign(nextDeg) * Math.max(dynamicMaxDeg, Math.abs(prevDeg));
+                    this.steeringWheelVelDeg = 0;
+                }
+
                 if (Math.abs(prevDeg) > 1.5 && Math.sign(nextDeg) !== Math.sign(prevDeg)) {
                     this.steeringWheelDeg = 0;
                     this.steeringWheelVelDeg = 0;
@@ -220,6 +240,7 @@ export class VehiclePhysics {
         } else {
             this.centerDetentTimer = 0;
             this.lastSteerAxisSign = 0;
+            this.steerKeyHoldSeconds = 0;
 
             // Released steering: settle hand velocity first, then apply forward alignment / caster
             if (this.steerHoldTimer > 0) {
@@ -229,9 +250,9 @@ export class VehiclePhysics {
             } else {
                 const vFwd = Math.max(0, this.speedMs);
                 const absDeg = Math.abs(this.steeringWheelDeg);
-                if (vFwd >= 1.5 && absDeg > 0 && absDeg <= 18) {
+                if (vFwd >= 1.5 && absDeg > 0 && absDeg <= 24) {
                     // Forward pneumatic-trail on-center stability gently settles small angles to exact 0°
-                    const alignRate = Math.min(70, (12 + vFwd * 2.2) * (absDeg / 10 + 0.35));
+                    const alignRate = Math.min(75, (14 + vFwd * 2.4) * (absDeg / 10 + 0.35));
                     const stepBack = alignRate * clampedDt;
                     if (absDeg <= Math.max(0.5, stepBack)) {
                         this.steeringWheelDeg = 0;
@@ -244,7 +265,7 @@ export class VehiclePhysics {
                     const absWheelRad = (absDeg / VEHICLE_SPECS.maxSteeringWheelDeg) * VEHICLE_SPECS.maxFrontWheelRad;
                     const casterTorque = vFwd * (1.0 + input.throttle * 0.75) * Math.sin(absWheelRad) * 150;
                     const friction = Math.abs(this.steeringWheelVelDeg) < 12
-                        ? 85
+                        ? 55
                         : 8 * Math.min(1, absDeg / 18);
                     const netTorque = casterTorque - friction;
 
@@ -300,9 +321,12 @@ export class VehiclePhysics {
             }
         }
 
-        // Convert steering wheel angle to front road wheel angle (right turn = negative yaw delta)
+        // Convert steering wheel angle to front road wheel angle with precision near center & speed damping
         const wheelNorm = this.steeringWheelDeg / VEHICLE_SPECS.maxSteeringWheelDeg;
-        this.frontWheelRad = -wheelNorm * VEHICLE_SPECS.maxFrontWheelRad;
+        const absNorm = Math.abs(wheelNorm);
+        const curvedNorm = Math.sign(wheelNorm) * (0.48 * absNorm + 0.52 * absNorm * absNorm);
+        const speedAuthority = 1 / (1 + Math.pow(Math.abs(this.speedMs) / 18, 2));
+        this.frontWheelRad = -curvedNorm * VEHICLE_SPECS.maxFrontWheelRad * speedAuthority;
 
         // 2. Longitudinal Force & Transmission (Compact 1.0 Turbo feel)
         let throttle = this.isRefueling ? 0 : input.throttle;
