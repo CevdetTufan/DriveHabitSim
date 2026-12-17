@@ -80,19 +80,24 @@ dotnet run --project src/DriveHabitSim.Web
 
 ## Geliştirme Ortamı, Kullanılan Modeller ve Token İstatistikleri
 
-Bu proje **Google Antigravity** ajan geliştirme ortamında (Windows, .NET 9 SDK, Three.js ES Modülleri) sıfırdan mimari tasarım, 3D sahne/fizik kodlaması, 7 ayrı canlı tarayıcı doğrulama oturumu, otoyol/harita/akaryakıt istasyonu eklemesi ve marka dönüşümü dâhil **~72 dakikalık** tek bir geliştirme oturumunda oluşturulmuştur.
+Bu proje **Google Antigravity** ajan geliştirme ortamında (Windows, .NET 9 SDK, Three.js ES Modülleri, Blender 3D Python) **2 geliştirme oturumunda toplam ~181 dakikalık (~3 saat)** aktif çalışmayla oluşturulmuştur:
 
-Aşağıdaki değerler `README.md` güncellemesi öncesindeki oturum kayıtlarından doğrudan ölçülmüştür:
+- **1. Aşama (İlk Kurulum — ~72 dk ölçümü + ~16 dk GIF & GitHub yayını)**: Sıfırdan Clean Architecture tasarım, 3D sahne/fizik kodlaması, ilk 7 tarayıcı doğrulama oturumu, otoyol/akaryakıt istasyonu eklemesi, marka dönüşümü, ilk oynanış GIF'i ve GitHub yayını.
+- **2. Aşama (Güncelleme — ~93 dk)**: **Gemini 4 Neon** ile Blender 3D Python (`bpy`/`bmesh`) dış trafik aracı (`materials/car.fbx`) modellemesi, IBL gündüz yansıması, 6-mesh performans optimizasyonu, organik kavisli şehir haritası (2 nehir köprüsü, döner kavşak, kapalı yol bariyerleri), kademeli direksiyon fiziği ve güncel GIF/harita görselleri.
+
+Aşağıdaki kümülatif değerler ana konuşma ve **12 tarayıcı alt ajanının** oturum kayıtlarından doğrudan ölçülmüştür (bu `README.md` güncelleme turunun kendisi hariçtir):
 
 | Rol / Aşama | Kullanılan Model | Çağrı Sayısı | Yeni Girdi Token | Önbellek Okuma (Cache) | Çıktı Token | Toplam İşlenen Token |
 |---|---|---:|---:|---:|---:|---:|
-| Planlama & Mimari Kararlar | `Gemini 4 Neon (High)` | 28 | 476.457 | 6.542.430 | 52.058 | 7.070.945 |
-| Kodlama, Hata Ayıklama & Doğrulama | `Gemini 4 Hydrogen (High)` | 118 | 1.202.716 | 28.743.597 | 222.005 | 30.168.318 |
-| Tarayıcı Test & Görsel Denetim (7 Alt Ajan) | `Gemini 4 Hydrogen` | 106 | 480.283 | 3.261.771 | 102.527 | 3.844.581 |
-| **Genel Toplam** | **Çoklu Model (Neon + Hydrogen)** | **252** | **2.159.456** | **38.547.798** | **376.590** | **41.083.844** |
+| Planlama, Mimari & Blender 3D Betiği | `Gemini 4 Neon (High)` | 77 | 1.580.159 | 21.245.061 | 180.593 | 23.005.813 |
+| Kodlama, Hata Ayıklama & Doğrulama | `Gemini 4 Hydrogen (High)` | 246 | 2.382.259 | 65.720.185 | 420.162 | 68.522.606 |
+| Tarayıcı Test, Görsel Denetim & GIF/Harita (12 Alt Ajan) | `Gemini 4 Hydrogen` | 160 | 728.700 | 4.661.166 | 160.326 | 5.550.192 |
+| Oturum Bağlam Özetleme (2 Checkpoint) | `Sistem` | 2 | 16.312 | 1.021.028 | 10.732 | 1.048.072 |
+| **Kümülatif Genel Toplam** | **Çoklu Model (Neon + Hydrogen)** | **485** | **4.707.430** | **92.647.440** | **771.813** | **98.126.683** |
 
-- **Önbellek hariç aktif token tüketimi (Yeni Girdi + Çıktı)**: `2.536.046` token
-- **Not**: İlk kurulum ölçümünün ardından devam eden geliştirme aşamasında dış trafik araçları (`materials/car.fbx`), **Gemini 4 Neon** tarafından **Blender 3D Python (`bpy`/`bmesh`)** betiği ile modellenmiş; ardından `Gemini 4 Neon` + `Gemini 4 Hydrogen` iş birliğiyle IBL gündüz yansıması, 6-mesh çizim optimizasyonu, organik kavisli şehir haritası (2 nehir köprüsü, döner kavşak, kapalı yol bariyerleri) ve kademeli direksiyon fiziği eklenmiştir.
+- **Önceki ölçüm (dünkü `README.md` tabanı)**: `252` çağrı | Aktif (Yeni Girdi + Çıktı): `2.536.046` token | Toplam İşlenen: `41.083.844` token
+- **Sonradan eklenen (ilk GIF/GitHub + 2. Aşama)**: `+233` çağrı | Aktif: `+2.943.197` token | Toplam İşlenen: `+57.042.839` token
+- **Önbellek hariç kümülatif aktif token tüketimi (Yeni Girdi + Çıktı)**: **`5.479.243` token**
 
 ---
 
