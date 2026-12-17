@@ -1,5 +1,6 @@
 import * as THREE from "../../vendor/three/three.module.js";
 import { CIRCUIT, HIGHWAY } from "./constants.js";
+import { cloneExteriorForTraffic } from "./carModelLoader.js";
 
 const CAR_COLORS = [0x334155, 0xe2e8f0, 0x1e3a8a, 0x475569, 0x0f766e, 0x7c2d12, 0x64748b];
 
@@ -87,6 +88,19 @@ export class TrafficSystem {
         this.vehicles = [];
         this.spawnCityVehicles();
         this.spawnHighwayVehicles();
+    }
+
+    upgradeToFbxModels(fbxTemplate) {
+        if (!fbxTemplate) return;
+        this.vehicles.forEach((v, idx) => {
+            const replacement = cloneExteriorForTraffic(fbxTemplate, CAR_COLORS[idx % CAR_COLORS.length]);
+            if (!replacement) return;
+            while (v.group.children.length > 0) {
+                v.group.remove(v.group.children[0]);
+            }
+            v.group.add(replacement.group);
+            v.tailMat = replacement.tailMat;
+        });
     }
 
     spawnCityVehicles() {
@@ -318,7 +332,11 @@ export class TrafficSystem {
             } else {
                 v.speed += (desiredSpeed - v.speed) * Math.min(1, clampedDt * (braking ? 3.8 : 1.5));
             }
-            v.tailMat.color.setHex(braking || v.speed < 0.5 ? 0xef4444 : 0x7f1d1d);
+            const isBraking = braking || v.speed < 0.5;
+            v.tailMat.color.setHex(isBraking ? 0xef4444 : 0x7f1d1d);
+            if ("emissiveIntensity" in v.tailMat) {
+                v.tailMat.emissiveIntensity = isBraking ? 2.2 : 0.65;
+            }
 
             const sample = this.paramToLoop(v.sParam, v.laneOffset, v.loopCfg, v.centerX, v.centerZ);
             const dParam = ((v.speed * clampedDt) / sample.totalLen) * Math.PI * 2 * v.dir;

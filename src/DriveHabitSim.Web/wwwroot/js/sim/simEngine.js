@@ -7,6 +7,7 @@ import { buildMirrorSystem } from "./mirrorSystem.js";
 import { TrafficSystem } from "./trafficSystem.js";
 import { AudioEngine } from "./audioEngine.js";
 import { InputController } from "./inputController.js";
+import { loadCarFbxTemplate } from "./carModelLoader.js";
 
 let activeInstance = null;
 
@@ -237,6 +238,16 @@ export function initSimulator(canvasId, dotNetRef, options) {
 
     mirrors.renderMirrors(renderer, scene, true);
     rafId = requestAnimationFrame(tick);
+
+    loadCarFbxTemplate("/models/car.fbx")
+        .then((template) => {
+            if (disposed || !template) return;
+            traffic.upgradeToFbxModels(template);
+            mirrors.renderMirrors(renderer, scene, true);
+        })
+        .catch((err) => {
+            console.warn("[DriveHabitSim] Failed to load AI car.fbx, using procedural fallback:", err);
+        });
 
     activeInstance = {
         setMode: (mode) => physics.setMode(mode),

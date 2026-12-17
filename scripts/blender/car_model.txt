@@ -1,0 +1,842 @@
+import bpy
+import bmesh
+import math
+import os
+from mathutils import Vector, Euler
+
+# =============================================================================
+# DriveHabitSim - Nova V (5-Kapi Hatchback + Kokpit) Blender Generator
+# Blender 3.6 / 4.0 / 4.1 / 4.2 / 4.3 / 4.4 / 4.5 uyumlu (0 bpy.ops.mesh)
+# Three.js (Y-up, -Z ileri) <-> Blender (Z-up, +Y ileri) birebir hizali
+# =============================================================================
+
+EXPORT_GLB = True
+EXPORT_PATH = os.path.join(os.path.expanduser("~"), "Desktop", "nova_v.glb")
+
+
+# -----------------------------------------------------------------------------
+# 1. SAHNE TEMIZLIGI (Context hatasi vermez)
+# -----------------------------------------------------------------------------
+def clear_scene():
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for pool in (bpy.data.meshes, bpy.data.materials, bpy.data.cameras, bpy.data.lights):
+        for item in list(pool):
+            if item.users == 0:
+                pool.remove(item)
+
+
+# -----------------------------------------------------------------------------
+# 2. PBR MATERYAL YARDIMCISI (Blender 3.x & 4.x uyumlu)
+# -----------------------------------------------------------------------------
+def make_mat(
+    name,
+    color,
+    metallic=0.0,
+    roughness=0.5,
+    alpha=1.0,
+    coat=0.0,
+    emission=None,
+    emission_strength=0.0,
+):
+    mat = bpy.data.materials.new(name=name)
+    mat.use_nodes = True
+    bsdf = mat.node_tree.nodes.get("Principled BSDF")
+    if bsdf:
+        bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+        bsdf.inputs["Metallic"].default_value = metallic
+        bsdf.inputs["Roughness"].default_value = roughness
+        if "Alpha" in bsdf.inputs:
+            bsdf.inputs["Alpha"].default_value = alpha
+        for k in ("Coat Weight", "Clearcoat"):
+            if k in bsdf.inputs:
+                bsdf.inputs[k].default_value = coat
+        if emission is not None:
+            for k in ("Emission Color", "Emission"):
+                if k in bsdf.inputs:
+                    bsdf.inputs[k].default_value = (*emission, 1.0)
+            if "Emission Strength" in bsdf.inputs:
+                bsdf.inputs["Emission Strength"].default_value = emission_strength
+    if alpha < 0.99 and hasattr(mat, "blend_method"):
+        mat.blend_method = "BLEND"
+    return mat
+
+
+def create_materials():
+    return {
+        "paint": make_mat("NovaV_Paint_FlameRed", (0.58, 0.04, 0.06), metallic=0.55, roughness=0.22, coat=0.85),
+        "roof_black": make_mat("NovaV_GlossBlack", (0.025, 0.027, 0.032), metallic=0.15, roughness=0.14, coat=0.7),
+        "trim_matte": make_mat("NovaV_MatteTrim", (0.04, 0.045, 0.052), metallic=0.0, roughness=0.78),
+        "rubber": make_mat("NovaV_TireRubber", (0.03, 0.032, 0.035), metallic=0.0, roughness=0.86),
+        "alloy": make_mat("NovaV_AlloyRim", (0.76, 0.79, 0.83), metallic=0.92, roughness=0.20),
+        "alloy_dark": make_mat("NovaV_AlloyDark", (0.12, 0.13, 0.15), metallic=0.78, roughness=0.32),
+        "chrome": make_mat("NovaV_SatinChrome", (0.85, 0.88, 0.92), metallic=0.95, roughness=0.15),
+        "brake_disc": make_mat("NovaV_BrakeDisc", (0.55, 0.57, 0.60), metallic=0.88, roughness=0.35),
+        "caliper": make_mat("NovaV_RedCaliper", (0.75, 0.06, 0.05), metallic=0.25, roughness=0.30),
+        "glass": make_mat("NovaV_TintedGlass", (0.06, 0.11, 0.15), metallic=0.05, roughness=0.05, alpha=0.28, coat=0.9),
+        "glass_rear": make_mat("NovaV_RearGlass", (0.04, 0.07, 0.10), metallic=0.05, roughness=0.06, alpha=0.45, coat=0.9),
+        "headlight": make_mat("NovaV_HeadlightLED", (0.95, 0.97, 1.0), roughness=0.1, emission=(0.95, 0.97, 1.0), emission_strength=4.0),
+        "drl": make_mat("NovaV_DRL_Strip", (0.92, 0.97, 1.0), roughness=0.1, emission=(0.90, 0.96, 1.0), emission_strength=6.0),
+        "taillight": make_mat("NovaV_TaillightLED", (0.85, 0.03, 0.03), roughness=0.12, emission=(0.95, 0.04, 0.04), emission_strength=4.5),
+        "amber": make_mat("NovaV_AmberLED", (0.95, 0.52, 0.04), roughness=0.18, emission=(1.0, 0.52, 0.04), emission_strength=3.2),
+        "plate": make_mat("NovaV_LicensePlate", (0.90, 0.91, 0.93), roughness=0.35),
+        "dash": make_mat("NovaV_DashSoftTouch", (0.07, 0.075, 0.085), roughness=0.72),
+        "leather": make_mat("NovaV_Leather", (0.045, 0.048, 0.055), roughness=0.48),
+        "seat_fabric": make_mat("NovaV_SeatFabric", (0.09, 0.095, 0.11), roughness=0.88),
+        "headliner": make_mat("NovaV_Headliner", (0.58, 0.59, 0.61), roughness=0.92),
+        "screen_cluster": make_mat("NovaV_ClusterScreen", (0.04, 0.09, 0.14), roughness=0.15, emission=(0.06, 0.18, 0.28), emission_strength=1.2),
+        "screen_nav": make_mat("NovaV_NavScreen", (0.14, 0.22, 0.18), roughness=0.15, emission=(0.18, 0.30, 0.24), emission_strength=1.1),
+        "mirror": make_mat("NovaV_MirrorGlass", (0.82, 0.88, 0.94), metallic=0.96, roughness=0.03),
+    }
+
+
+# -----------------------------------------------------------------------------
+# 3. SAF BMESH GEOMETRI OLUSTURUCULARI
+# -----------------------------------------------------------------------------
+def make_empty(name, loc=(0.0, 0.0, 0.0), rot=(0.0, 0.0, 0.0), parent=None):
+    obj = bpy.data.objects.new(name, None)
+    obj.empty_display_type = "PLAIN_AXES"
+    obj.empty_display_size = 0.12
+    obj.location = loc
+    obj.rotation_euler = rot
+    bpy.context.scene.collection.objects.link(obj)
+    if parent:
+        obj.parent = parent
+    return obj
+
+
+def finalize_bm(name, bm, mat=None, parent=None, loc=(0.0, 0.0, 0.0), rot=(0.0, 0.0, 0.0), smooth=True, bevel=0.0):
+    if bevel > 0.0 and len(bm.edges) > 0:
+        try:
+            bmesh.ops.bevel(
+                bm,
+                geom=list(bm.edges),
+                offset=bevel,
+                segments=2,
+                affect="EDGES",
+                clamp_overlap=True,
+            )
+        except Exception:
+            pass
+    if len(bm.faces) > 0:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+
+    if smooth and len(mesh.polygons) > 0:
+        mesh.polygons.foreach_set("use_smooth", [True] * len(mesh.polygons))
+    mesh.update()
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = loc
+    obj.rotation_euler = rot
+    bpy.context.scene.collection.objects.link(obj)
+    if mat:
+        obj.data.materials.append(mat)
+    if parent:
+        obj.parent = parent
+    return obj
+
+
+def make_box(name, size, loc=(0.0, 0.0, 0.0), rot=(0.0, 0.0, 0.0), mat=None, parent=None, bevel=0.0, smooth=False):
+    sx, sy, sz = size[0] * 0.5, size[1] * 0.5, size[2] * 0.5
+    bm = bmesh.new()
+    v = [
+        bm.verts.new((-sx, -sy, -sz)),
+        bm.verts.new((sx, -sy, -sz)),
+        bm.verts.new((sx, sy, -sz)),
+        bm.verts.new((-sx, sy, -sz)),
+        bm.verts.new((-sx, -sy, sz)),
+        bm.verts.new((sx, -sy, sz)),
+        bm.verts.new((sx, sy, sz)),
+        bm.verts.new((-sx, sy, sz)),
+    ]
+    faces = [
+        (0, 3, 2, 1),
+        (4, 5, 6, 7),
+        (0, 1, 5, 4),
+        (2, 3, 7, 6),
+        (1, 2, 6, 5),
+        (3, 0, 4, 7),
+    ]
+    for f in faces:
+        bm.faces.new([v[i] for i in f])
+    return finalize_bm(name, bm, mat=mat, parent=parent, loc=loc, rot=rot, smooth=smooth, bevel=bevel)
+
+
+def make_cylinder(
+    name,
+    radius,
+    depth,
+    segments=24,
+    loc=(0.0, 0.0, 0.0),
+    rot=(0.0, 0.0, 0.0),
+    mat=None,
+    parent=None,
+    axis="Z",
+    radius2=None,
+    cap=True,
+    smooth=True,
+):
+    r1 = radius
+    r2 = radius if radius2 is None else radius2
+    hd = depth * 0.5
+    bm = bmesh.new()
+    ring1, ring2 = [], []
+    for i in range(segments):
+        a = 2.0 * math.pi * i / segments
+        ca, sa = math.cos(a), math.sin(a)
+        if axis == "X":
+            p1 = (-hd, r1 * ca, r1 * sa)
+            p2 = (hd, r2 * ca, r2 * sa)
+        elif axis == "Y":
+            p1 = (r1 * ca, -hd, r1 * sa)
+            p2 = (r2 * ca, hd, r2 * sa)
+        else:
+            p1 = (r1 * ca, r1 * sa, -hd)
+            p2 = (r2 * ca, r2 * sa, hd)
+        ring1.append(bm.verts.new(p1))
+        ring2.append(bm.verts.new(p2))
+
+    for i in range(segments):
+        j = (i + 1) % segments
+        bm.faces.new((ring1[i], ring1[j], ring2[j], ring2[i]))
+    if cap:
+        bm.faces.new(list(reversed(ring1)))
+        bm.faces.new(ring2)
+    return finalize_bm(name, bm, mat=mat, parent=parent, loc=loc, rot=rot, smooth=smooth)
+
+
+def make_revolved_x(name, profile_xr, segments=32, mat=None, parent=None, loc=(0.0, 0.0, 0.0)):
+    bm = bmesh.new()
+    n = len(profile_xr)
+    rings = []
+    for i in range(segments):
+        a = 2.0 * math.pi * i / segments
+        ca, sa = math.cos(a), math.sin(a)
+        ring = [bm.verts.new((px, pr * ca, pr * sa)) for (px, pr) in profile_xr]
+        rings.append(ring)
+
+    for i in range(segments):
+        ni = (i + 1) % segments
+        for j in range(n):
+            nj = (j + 1) % n
+            try:
+                bm.faces.new((rings[i][j], rings[ni][j], rings[ni][nj], rings[i][nj]))
+            except ValueError:
+                pass
+    return finalize_bm(name, bm, mat=mat, parent=parent, loc=loc, smooth=True)
+
+
+def make_torus_xz(name, major_r, minor_r, maj_seg=36, min_seg=14, mat=None, parent=None, loc=(0.0, 0.0, 0.0)):
+    bm = bmesh.new()
+    rings = []
+    for i in range(maj_seg):
+        phi = 2.0 * math.pi * i / maj_seg
+        cp, sp = math.cos(phi), math.sin(phi)
+        ring = []
+        for j in range(min_seg):
+            psi = 2.0 * math.pi * j / min_seg
+            r = major_r + minor_r * math.cos(psi)
+            ring.append(bm.verts.new((r * cp, minor_r * math.sin(psi), r * sp)))
+        rings.append(ring)
+
+    for i in range(maj_seg):
+        ni = (i + 1) % maj_seg
+        for j in range(min_seg):
+            nj = (j + 1) % min_seg
+            bm.faces.new((rings[i][j], rings[ni][j], rings[ni][nj], rings[i][nj]))
+    return finalize_bm(name, bm, mat=mat, parent=parent, loc=loc, smooth=True)
+
+
+def make_loft(name, sections, mat=None, parent=None, closed_ring=False, cap_ends=False, smooth=True, bevel=0.0):
+    bm = bmesh.new()
+    rows = [[bm.verts.new(p) for p in sec] for sec in sections]
+    n_sec = len(rows)
+    n_pts = len(rows[0])
+    for i in range(n_sec - 1):
+        j_max = n_pts if closed_ring else n_pts - 1
+        for j in range(j_max):
+            nj = (j + 1) % n_pts
+            try:
+                bm.faces.new((rows[i][j], rows[i][nj], rows[i + 1][nj], rows[i + 1][j]))
+            except ValueError:
+                pass
+    if cap_ends and closed_ring:
+        try:
+            bm.faces.new(list(reversed(rows[0])))
+            bm.faces.new(rows[-1])
+        except ValueError:
+            pass
+    return finalize_bm(name, bm, mat=mat, parent=parent, smooth=smooth, bevel=bevel)
+
+
+def make_pillar(name, p0, p1, width, depth, mat=None, parent=None, bevel=0.008):
+    v0, v1 = Vector(p0), Vector(p1)
+    diff = v1 - v0
+    length = diff.length
+    mid = (v0 + v1) * 0.5
+    rot = diff.normalized().to_track_quat("Z", "Y").to_euler()
+    return make_box(name, (width, depth, length), loc=mid, rot=rot, mat=mat, parent=parent, bevel=bevel, smooth=True)
+
+
+def make_uv_screen(name, width, height, loc, rot, mat, parent):
+    """Surucuye (-Y) bakan ve [0..1] UV haritali duz ekran/ayna yuzeyi."""
+    hw, hh = width * 0.5, height * 0.5
+    bm = bmesh.new()
+    v0 = bm.verts.new((-hw, 0.0, -hh))
+    v1 = bm.verts.new((hw, 0.0, -hh))
+    v2 = bm.verts.new((hw, 0.0, hh))
+    v3 = bm.verts.new((-hw, 0.0, hh))
+    face = bm.faces.new((v0, v1, v2, v3))
+    uv_layer = bm.loops.layers.uv.new("UVMap")
+    uvs = ((0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0))
+    for loop, uv in zip(face.loops, uvs):
+        loop[uv_layer].uv = uv
+
+    mesh = bpy.data.meshes.new(name + "_Mesh")
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.update()
+
+    obj = bpy.data.objects.new(name, mesh)
+    obj.location = loc
+    obj.rotation_euler = rot
+    bpy.context.scene.collection.objects.link(obj)
+    obj.data.materials.append(mat)
+    obj.parent = parent
+    return obj
+
+
+def qbezier(p0, p1, p2, t):
+    u = 1.0 - t
+    return (
+        u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0],
+        u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1],
+        u * u * p0[2] + 2 * u * t * p1[2] + t * t * p2[2],
+    )
+
+
+# -----------------------------------------------------------------------------
+# 4. DIS GOVDE (GERCEK HATCHBACK SILUETI + CAMURLUK OYUKLARI)
+# -----------------------------------------------------------------------------
+def build_fender_and_arch(side, is_front, mats, parent):
+    tag = ("R" if side > 0 else "L") + ("F" if is_front else "R")
+    yc = 1.29 if is_front else -1.29
+    zc = 0.312
+    r_arch = 0.358
+
+    if is_front:
+        top0 = (side * 0.855, 0.90, 0.945)
+        top1 = (side * 0.845, 1.34, 0.845)
+        top2 = (side * 0.800, 1.78, 0.715)
+    else:
+        top0 = (side * 0.795, -1.78, 0.960)
+        top1 = (side * 0.855, -1.32, 0.995)
+        top2 = (side * 0.855, -0.90, 0.980)
+
+    n_seg = 14
+    a0 = math.radians(198.0)
+    a1 = math.radians(-18.0)
+    fender_secs = []
+    flare_secs = []
+
+    for k in range(n_seg + 1):
+        t = k / n_seg
+        a = a0 + (a1 - a0) * t
+        y_in = yc + r_arch * math.cos(a)
+        z_in = max(0.195, zc + r_arch * math.sin(a))
+
+        tx, ty, tz = qbezier(top0, top1, top2, t)
+        x_lip = side * 0.895
+        x_ret = side * 0.820
+        x_mid = side * (0.912 - 0.03 * abs(t - 0.5))
+        y_mid = y_in * 0.45 + ty * 0.55
+        z_mid = z_in * 0.45 + tz * 0.55
+
+        fender_secs.append([
+            (x_ret, y_in, z_in),
+            (x_lip, y_in, z_in),
+            (x_mid, y_mid, z_mid),
+            (tx, ty, tz),
+            (tx - side * 0.05, ty, tz - 0.01),
+        ])
+
+        # Siyah camurluk dodigi (arch flare)
+        r_out = r_arch + 0.034
+        y_fl = yc + r_out * math.cos(a)
+        z_fl = max(0.20, zc + r_out * math.sin(a))
+        flare_secs.append([
+            (side * 0.850, y_in, z_in),
+            (side * 0.906, y_in, z_in),
+            (side * 0.908, y_fl, z_fl),
+            (side * 0.878, y_fl, z_fl),
+        ])
+
+    make_loft(f"Fender_{tag}", fender_secs, mat=mats["paint"], parent=parent, smooth=True)
+    make_loft(f"ArchFlare_{tag}", flare_secs, mat=mats["trim_matte"], parent=parent, smooth=True)
+
+    # Tekerlek ici davlumbaz (wheel-well liner)
+    well_secs = []
+    for k in range(n_seg + 1):
+        t = k / n_seg
+        a = a0 + (a1 - a0) * t
+        yw = yc + (r_arch + 0.008) * math.cos(a)
+        zw = max(0.20, zc + (r_arch + 0.008) * math.sin(a))
+        well_secs.append([
+            (side * 0.52, yw, zw),
+            (side * 0.83, yw, zw),
+        ])
+    make_loft(f"WheelWell_{tag}", well_secs, mat=mats["trim_matte"], parent=parent, smooth=True)
+
+
+def build_exterior(mats, parent):
+    # --- 1) Taban Sasi & Alt Koruma ---
+    make_box("Underbody_Floor", (1.28, 3.35, 0.07), loc=(0.0, 0.02, 0.215), mat=mats["trim_matte"], parent=parent)
+    make_box("Underbody_MidFloor", (1.62, 1.82, 0.07), loc=(0.0, 0.0, 0.215), mat=mats["trim_matte"], parent=parent)
+
+    # --- 2) Sol & Sag Kapi Govdeleri + Marspiyel ---
+    for side in (-1.0, 1.0):
+        tag = "R" if side > 0 else "L"
+        door_secs = []
+        y_vals = (-0.93, -0.55, -0.15, 0.25, 0.62, 0.93)
+        for y in y_vals:
+            u = (y + 0.93) / 1.86  # 0 arka, 1 on
+            z_belt = 0.980 - 0.035 * u
+            door_secs.append([
+                (side * 0.78, y, 0.190),
+                (side * 0.855, y, 0.215),
+                (side * 0.885, y, 0.360),
+                (side * 0.905, y, 0.610),
+                (side * 0.888, y, 0.815),
+                (side * 0.855, y, z_belt),
+                (side * 0.790, y, z_belt - 0.01),
+            ])
+        make_loft(f"SideDoors_{tag}", door_secs, mat=mats["paint"], parent=parent, smooth=True)
+
+        # Parlak siyah alt kapi citasi & marspiyel
+        make_box(f"RockerSkirt_{tag}", (0.06, 1.84, 0.075), loc=(side * 0.855, 0.0, 0.215), mat=mats["roof_black"], parent=parent, bevel=0.01, smooth=True)
+        make_box(f"DoorTrim_{tag}", (0.025, 1.66, 0.05), loc=(side * 0.892, -0.02, 0.35), mat=mats["roof_black"], parent=parent, bevel=0.008, smooth=True)
+
+        # On ve arka kapi kollari
+        make_box(f"DoorHandle_Front_{tag}", (0.032, 0.145, 0.028), loc=(side * 0.892, 0.02, 0.81), mat=mats["paint"], parent=parent, bevel=0.007, smooth=True)
+        make_box(f"DoorHandle_Rear_{tag}", (0.026, 0.115, 0.026), loc=(side * 0.862, -0.82, 0.94), mat=mats["roof_black"], parent=parent, bevel=0.006, smooth=True)
+
+        # Camurluklar (On & Arka)
+        build_fender_and_arch(side, True, mats, parent)
+        build_fender_and_arch(side, False, mats, parent)
+
+    # --- 3) Kaput (Sculpted Hood) ---
+    hood_secs = []
+    # (y, half_width, z_edge, z_crease, z_center)
+    hood_profile = [
+        (1.00, 0.835, 0.942, 0.956, 0.962),
+        (1.22, 0.835, 0.882, 0.908, 0.916),
+        (1.48, 0.815, 0.808, 0.842, 0.852),
+        (1.72, 0.780, 0.735, 0.774, 0.785),
+        (1.90, 0.720, 0.678, 0.712, 0.722),
+        (2.00, 0.620, 0.635, 0.662, 0.672),
+    ]
+    for y, hw, ze, zcr, zc in hood_profile:
+        hood_secs.append([
+            (-hw, y, ze),
+            (-hw * 0.72, y + 0.012, ze + 0.015),
+            (-hw * 0.42, y + 0.026, zcr),
+            (0.0, y + 0.035, zc),
+            (hw * 0.42, y + 0.026, zcr),
+            (hw * 0.72, y + 0.012, ze + 0.015),
+            (hw, y, ze),
+        ])
+    make_loft("Hood_Sculpted", hood_secs, mat=mats["paint"], parent=parent, smooth=True)
+
+    # Cam onundeki siyah silecek izgarasi (cowl panel)
+    make_box("Windshield_Cowl", (1.60, 0.14, 0.045), loc=(0.0, 0.97, 0.945), rot=(0.18, 0.0, 0.0), mat=mats["trim_matte"], parent=parent, bevel=0.01, smooth=True)
+
+    # --- 4) On Tampon (Wraparound) ---
+    fbumper_secs = []
+    for k in range(11):
+        s = -1.0 + 2.0 * k / 10.0
+        u = abs(s)
+        xb = s * 0.875
+        yb = 2.075 - 0.445 * (u ** 2.35)
+        fbumper_secs.append([
+            (xb * 0.93, yb - 0.09, 0.195),
+            (xb * 0.98, yb - 0.01, 0.255),
+            (xb * 1.00, yb + 0.025 * (1.0 - u), 0.445),
+            (xb * 0.97, yb - 0.03, 0.615),
+            (xb * 0.92, yb - 0.10, 0.680 + 0.035 * u),
+        ])
+    make_loft("Front_Bumper", fbumper_secs, mat=mats["paint"], parent=parent, smooth=True)
+
+    # On panjur, alt hava girisi, splitter, plaka ve Nova V amblemi
+    make_box("Front_UpperGrille", (1.06, 0.07, 0.135), loc=(0.0, 2.035, 0.565), mat=mats["roof_black"], parent=parent, bevel=0.014, smooth=True)
+    make_box("Front_GrilleBar_Top", (1.02, 0.03, 0.014), loc=(0.0, 2.065, 0.615), mat=mats["chrome"], parent=parent, bevel=0.003, smooth=True)
+    make_box("Front_GrilleBar_Bot", (0.94, 0.03, 0.012), loc=(0.0, 2.065, 0.515), mat=mats["chrome"], parent=parent, bevel=0.003, smooth=True)
+    make_box("Front_LowerIntake", (1.24, 0.08, 0.145), loc=(0.0, 2.025, 0.305), mat=mats["trim_matte"], parent=parent, bevel=0.015, smooth=True)
+    make_box("Front_Splitter", (1.42, 0.14, 0.026), loc=(0.0, 2.01, 0.195), mat=mats["roof_black"], parent=parent, bevel=0.008, smooth=True)
+    make_box("Plate_Front", (0.48, 0.02, 0.105), loc=(0.0, 2.085, 0.42), mat=mats["plate"], parent=parent, bevel=0.004)
+    # Nova V amblemi (dairesel halka + yatay kanat cubugu + kehribar nokta)
+    make_cylinder("Front_EmblemBase", 0.056, 0.024, segments=24, loc=(0.0, 2.072, 0.57), axis="Y", mat=mats["roof_black"], parent=parent)
+    make_cylinder("Front_EmblemRing", 0.048, 0.028, segments=24, loc=(0.0, 2.075, 0.57), axis="Y", mat=mats["chrome"], parent=parent)
+    make_box("Front_EmblemWing", (0.072, 0.032, 0.012), loc=(0.0, 2.078, 0.57), mat=mats["amber"], parent=parent, bevel=0.002)
+
+    # On LED Farlar + DRL imzasi + Sis cepleri
+    for side in (-1.0, 1.0):
+        tag = "R" if side > 0 else "L"
+        make_box(f"Headlight_Housing_{tag}", (0.34, 0.22, 0.105), loc=(side * 0.635, 1.88, 0.625), rot=(0.06, side * 0.08, -side * 0.42), mat=mats["roof_black"], parent=parent, bevel=0.018, smooth=True)
+        make_box(f"Headlight_LED_{tag}", (0.25, 0.08, 0.055), loc=(side * 0.635, 1.945, 0.628), rot=(0.06, side * 0.08, -side * 0.42), mat=mats["headlight"], parent=parent, bevel=0.01, smooth=True)
+        make_box(f"Headlight_DRL_{tag}", (0.30, 0.04, 0.018), loc=(side * 0.655, 1.962, 0.585), rot=(0.05, 0.0, -side * 0.44), mat=mats["drl"], parent=parent, bevel=0.004, smooth=True)
+        make_box(f"Headlight_DRL_Fang_{tag}", (0.022, 0.04, 0.135), loc=(side * 0.735, 1.915, 0.505), rot=(0.12, 0.0, -side * 0.35), mat=mats["drl"], parent=parent, bevel=0.005, smooth=True)
+        make_box(f"Front_FogPocket_{tag}", (0.20, 0.07, 0.11), loc=(side * 0.665, 1.925, 0.325), rot=(0.0, 0.0, -side * 0.40), mat=mats["trim_matte"], parent=parent, bevel=0.012, smooth=True)
+
+    # --- 5) Arka Tampon + Bagaj Kapagi (Wraparound) ---
+    rbumper_secs = []
+    for k in range(11):
+        s = -1.0 + 2.0 * k / 10.0
+        u = abs(s)
+        xb = s * 0.865
+        yb = -1.975 + 0.345 * (u ** 2.35)
+        rbumper_secs.append([
+            (xb * 0.91, yb + 0.10, 0.205),
+            (xb * 0.97, yb + 0.02, 0.305),
+            (xb * 1.00, yb - 0.02 * (1.0 - u), 0.505),
+            (xb * 0.97, yb + 0.04, 0.665),
+            (xb * 0.93, yb + 0.08, 0.855),
+            (xb * 0.86, yb + 0.13, 1.000),
+        ])
+    make_loft("Rear_BumperAndHatch", rbumper_secs, mat=mats["paint"], parent=parent, smooth=True)
+
+    # Arka difuzor, egzoz ucu, plaka, amblem ve wraparound LED stoplar
+    make_box("Rear_Diffuser", (1.36, 0.12, 0.145), loc=(0.0, -1.945, 0.265), mat=mats["trim_matte"], parent=parent, bevel=0.016, smooth=True)
+    make_cylinder("Rear_ExhaustTip", 0.036, 0.12, segments=18, loc=(0.48, -1.975, 0.245), axis="Y", mat=mats["chrome"], parent=parent)
+    make_box("Plate_Rear", (0.48, 0.02, 0.105), loc=(0.0, -1.982, 0.465), mat=mats["plate"], parent=parent, bevel=0.004)
+    make_cylinder("Rear_EmblemRing", 0.042, 0.022, segments=24, loc=(0.0, -1.915, 0.845), axis="Y", mat=mats["chrome"], parent=parent)
+    for side in (-1.0, 1.0):
+        tag = "R" if side > 0 else "L"
+        make_box(f"Taillight_Outer_{tag}", (0.36, 0.14, 0.095), loc=(side * 0.635, -1.865, 0.905), rot=(-0.05, 0.0, side * 0.32), mat=mats["taillight"], parent=parent, bevel=0.015, smooth=True)
+        make_box(f"Taillight_Inner_{tag}", (0.28, 0.06, 0.065), loc=(side * 0.365, -1.915, 0.905), mat=mats["taillight"], parent=parent, bevel=0.01, smooth=True)
+        make_box(f"Rear_Reflector_{tag}", (0.16, 0.03, 0.024), loc=(side * 0.64, -1.905, 0.39), rot=(0.0, 0.0, side * 0.28), mat=mats["taillight"], parent=parent, bevel=0.004)
+
+    # --- 6) Tavan + Tavan Spoyleri + Kopekbaligi Anten ---
+    roof_secs = []
+    roof_profile = [
+        (0.42, 0.645, 1.405, 1.430),
+        (0.05, 0.668, 1.428, 1.460),
+        (-0.42, 0.662, 1.425, 1.458),
+        (-0.98, 0.638, 1.410, 1.440),
+        (-1.48, 0.595, 1.382, 1.405),
+    ]
+    for y, hw, ze, zc in roof_profile:
+        roof_secs.append([
+            (-hw, y, ze),
+            (-hw * 0.6, y, ze + (zc - ze) * 0.72),
+            (0.0, y, zc),
+            (hw * 0.6, y, ze + (zc - ze) * 0.72),
+            (hw, y, ze),
+        ])
+    make_loft("Roof_Panel", roof_secs, mat=mats["paint"], parent=parent, smooth=True)
+
+    # Ic tavan dosemesi (kokpitten yukari bakinca duzgun gorunmesi icin)
+    headliner_secs = [[(p[0] * 0.94, p[1], p[2] - 0.032) for p in sec] for sec in roof_secs]
+    make_loft("Roof_Headliner", headliner_secs, mat=mats["headliner"], parent=parent, smooth=True)
+
+    # Arka sportif tavan spoyleri & 3. stop lambasi & kopekbaligi anten
+    make_box("Rear_Spoiler", (1.20, 0.24, 0.048), loc=(0.0, -1.56, 1.395), rot=(-0.10, 0.0, 0.0), mat=mats["roof_black"], parent=parent, bevel=0.012, smooth=True)
+    make_box("Rear_ThirdBrake", (0.28, 0.02, 0.018), loc=(0.0, -1.678, 1.392), mat=mats["taillight"], parent=parent)
+    make_box("SharkFin_Antenna", (0.036, 0.15, 0.062), loc=(0.0, -1.24, 1.442), rot=(-0.22, 0.0, 0.0), mat=mats["roof_black"], parent=parent, bevel=0.008, smooth=True)
+
+    # --- 7) A / B / C Direkleri ve Ust Cam Cerceveleri ---
+    for side in (-1.0, 1.0):
+        tag = "R" if side > 0 else "L"
+        a_bot = (side * 0.815, 1.00, 0.945)
+        a_top = (side * 0.642, 0.42, 1.402)
+        b_bot = (side * 0.835, -0.14, 0.960)
+        b_top = (side * 0.665, -0.18, 1.425)
+        c_bot_f = (side * 0.825, -1.32, 0.988)
+        c_bot_r = (side * 0.775, -1.70, 0.995)
+        c_top_f = (side * 0.625, -1.16, 1.402)
+        c_top_r = (side * 0.592, -1.48, 1.380)
+
+        make_pillar(f"Pillar_A_{tag}", a_bot, a_top, 0.062, 0.068, mat=mats["paint"], parent=parent)
+        make_pillar(f"Pillar_B_{tag}", b_bot, b_top, 0.052, 0.095, mat=mats["roof_black"], parent=parent)
+        make_pillar(f"RoofRail_Front_{tag}", a_top, b_top, 0.055, 0.055, mat=mats["paint"], parent=parent)
+        make_pillar(f"RoofRail_Rear_{tag}", b_top, c_top_r, 0.055, 0.055, mat=mats["paint"], parent=parent)
+
+        # Genis sportif C-diregi (loft)
+        c_secs = [
+            [c_bot_f, c_bot_r],
+            [
+                (side * 0.735, -1.24, 1.20),
+                (side * 0.695, -1.59, 1.19),
+            ],
+            [c_top_f, c_top_r],
+        ]
+        make_loft(f"Pillar_C_{tag}", c_secs, mat=mats["paint"], parent=parent, smooth=True)
+
+        # Yan camlar (on + arka, hafif kavisli)
+        win_f_secs = [
+            [(side * 0.835, 0.94, 0.948), (side * 0.842, -0.11, 0.962)],
+            [(side * 0.768, 0.68, 1.190), (side * 0.772, -0.14, 1.205)],
+            [(side * 0.650, 0.43, 1.395), (side * 0.672, -0.17, 1.418)],
+        ]
+        make_loft(f"Window_FrontSide_{tag}", win_f_secs, mat=mats["glass"], parent=parent, smooth=True)
+
+        win_r_secs = [
+            [(side * 0.842, -0.19, 0.964), (side * 0.825, -1.28, 0.986)],
+            [(side * 0.772, -0.21, 1.205), (side * 0.742, -1.21, 1.198)],
+            [(side * 0.670, -0.22, 1.418), (side * 0.632, -1.14, 1.396)],
+        ]
+        make_loft(f"Window_RearSide_{tag}", win_r_secs, mat=mats["glass_rear"], parent=parent, smooth=True)
+
+    # --- 8) Kavisli On Cam ve Arka Bagaj Cami ---
+    ws_secs = []
+    for k in range(5):
+        t = k / 4.0
+        y = 1.00 * (1.0 - t) + 0.42 * t
+        z = 0.945 * (1.0 - t) + 1.402 * t
+        hw = 0.805 * (1.0 - t) + 0.635 * t
+        bow = 0.045 * math.sin(math.pi * (0.2 + 0.6 * t))
+        ws_secs.append([
+            (-hw, y, z),
+            (-hw * 0.5, y + bow * 0.75, z + 0.012),
+            (0.0, y + bow, z + 0.018),
+            (hw * 0.5, y + bow * 0.75, z + 0.012),
+            (hw, y, z),
+        ])
+    make_loft("Windshield_Glass", ws_secs, mat=mats["glass"], parent=parent, smooth=True)
+
+    rw_secs = []
+    for k in range(4):
+        t = k / 3.0
+        y = -1.48 * (1.0 - t) + (-1.84) * t
+        z = 1.380 * (1.0 - t) + 1.000 * t
+        hw = 0.585 * (1.0 - t) + 0.735 * t
+        rw_secs.append([
+            (-hw, y, z),
+            (-hw * 0.5, y - 0.025, z + 0.008),
+            (0.0, y - 0.036, z + 0.012),
+            (hw * 0.5, y - 0.025, z + 0.008),
+            (hw, y, z),
+        ])
+    make_loft("RearHatch_Glass", rw_secs, mat=mats["glass_rear"], parent=parent, smooth=True)
+
+    # --- 9) Yan Dikiz Aynalari (DriveHabitSim koordinatlari: +-0.92, +0.60, 1.03) ---
+    for side, name_side, yaw in ((-1.0, "Left", -0.50), (1.0, "Right", 0.50)):
+        arm_start = (side * 0.83, 0.66, 0.96)
+        arm_end = (side * 0.90, 0.60, 1.02)
+        make_pillar(f"MirrorArm_{name_side}", arm_start, arm_end, 0.036, 0.055, mat=mats["trim_matte"], parent=parent)
+        make_box(f"MirrorHousing_Cap_{name_side}", (0.145, 0.115, 0.068), loc=(side * 0.92, 0.605, 1.052), rot=(0.0, 0.0, yaw * 0.35), mat=mats["paint"], parent=parent, bevel=0.022, smooth=True)
+        make_box(f"MirrorHousing_Base_{name_side}", (0.138, 0.108, 0.044), loc=(side * 0.92, 0.605, 1.006), rot=(0.0, 0.0, yaw * 0.35), mat=mats["trim_matte"], parent=parent, bevel=0.014, smooth=True)
+        make_box(f"Mirror_SignalLED_{name_side}", (0.105, 0.016, 0.012), loc=(side * 0.935, 0.658, 1.028), rot=(0.0, 0.0, yaw * 0.35), mat=mats["amber"], parent=parent)
+        # Ayna cami (Three.js'te WebGLRenderTarget materyali buraya baglanir)
+        make_uv_screen(f"MirrorGlass_{name_side}", 0.132, 0.088, loc=(side * 0.885, 0.538, 1.030), rot=(0.0, 0.0, yaw * 0.35), mat=mats["mirror"], parent=parent)
+
+
+# -----------------------------------------------------------------------------
+# 5. 4 DETAYLI TEKERLEK (5 CIFT KOLLU JANT + FREN DISKI + KIRMIZI KALIPER)
+# -----------------------------------------------------------------------------
+def build_wheels(mats, parent):
+    # Lastik profili (X ekseni etrafinda dondurulur, R=0.312m, genislik=0.205m)
+    hw = 0.102
+    tire_profile = [
+        (-hw, 0.212),
+        (-hw - 0.006, 0.245),
+        (-hw - 0.004, 0.288),
+        (-hw + 0.014, 0.307),
+        (-hw + 0.032, 0.312),
+        (hw - 0.032, 0.312),
+        (hw - 0.014, 0.307),
+        (hw + 0.004, 0.288),
+        (hw + 0.006, 0.245),
+        (hw, 0.212),
+    ]
+    rim_profile = [
+        (-0.085, 0.195),
+        (-0.085, 0.214),
+        (0.088, 0.214),
+        (0.094, 0.206),
+        (0.094, 0.194),
+        (-0.072, 0.194),
+    ]
+
+    wheel_positions = (
+        ("Wheel_FL", -0.755, 1.29, 0.312, -1.0),
+        ("Wheel_FR", 0.755, 1.29, 0.312, 1.0),
+        ("Wheel_RL", -0.755, -1.29, 0.312, -1.0),
+        ("Wheel_RR", 0.755, -1.29, 0.312, 1.0),
+    )
+
+    for wname, wx, wy, wz, side in wheel_positions:
+        pivot = make_empty(wname, loc=(wx, wy, wz), parent=parent)
+        make_revolved_x(f"{wname}_Tire", tire_profile, segments=32, mat=mats["rubber"], parent=pivot)
+        make_revolved_x(f"{wname}_RimBarrel", rim_profile, segments=28, mat=mats["alloy_dark"], parent=pivot)
+
+        # Parlak dis jant cemberi
+        make_cylinder(f"{wname}_RimLip", 0.213, 0.016, segments=28, loc=(side * 0.088, 0.0, 0.0), axis="X", mat=mats["alloy"], parent=pivot, cap=False)
+
+        # Gobek + 5 cift kol (10 ince sportif kol)
+        make_cylinder(f"{wname}_Hub", 0.058, 0.048, segments=20, loc=(side * 0.058, 0.0, 0.0), axis="X", mat=mats["alloy"], parent=pivot)
+        make_cylinder(f"{wname}_CenterCap", 0.030, 0.018, segments=18, loc=(side * 0.084, 0.0, 0.0), axis="X", mat=mats["roof_black"], parent=pivot)
+
+        for i in range(5):
+            base_ang = 2.0 * math.pi * i / 5.0
+            for delta in (-0.11, 0.11):
+                ang = base_ang + delta
+                p0 = (side * 0.068, 0.045 * math.cos(ang), 0.045 * math.sin(ang))
+                p1 = (side * 0.084, 0.198 * math.cos(ang), 0.198 * math.sin(ang))
+                make_pillar(f"{wname}_Spoke_{i}_{'a' if delta < 0 else 'b'}", p0, p1, 0.016, 0.022, mat=mats["alloy"], parent=pivot, bevel=0.003)
+
+        # Fren diski ve kirmizi kaliper
+        make_cylinder(f"{wname}_BrakeDisc", 0.148, 0.022, segments=24, loc=(side * 0.012, 0.0, 0.0), axis="X", mat=mats["brake_disc"], parent=pivot)
+        cal_y = -0.115 if wy > 0 else 0.115
+        make_box(f"{wname}_Caliper", (0.048, 0.068, 0.115), loc=(side * 0.022, cal_y, 0.025), mat=mats["caliper"], parent=pivot, bevel=0.01, smooth=True)
+
+
+# -----------------------------------------------------------------------------
+# 6. IC KOKPIT (DriveHabitSim KAMERA VE EKRAN KOORDINATLARINA BIREBIR HIZALI)
+# -----------------------------------------------------------------------------
+def build_interior(mats, parent):
+    # --- 1) Kavisli On Gogus (Dashboard) ---
+    make_box("Dashboard_Main", (1.54, 0.38, 0.24), loc=(0.0, 0.72, 0.79), mat=mats["dash"], parent=parent, bevel=0.035, smooth=True)
+    make_box("Dashboard_UpperDeck", (1.56, 0.34, 0.065), loc=(0.0, 0.74, 0.91), mat=mats["dash"], parent=parent, bevel=0.02, smooth=True)
+    make_box("Dashboard_ChromeStrip", (1.48, 0.025, 0.016), loc=(0.0, 0.535, 0.845), mat=mats["chrome"], parent=parent, bevel=0.004, smooth=True)
+
+    # Gosterge Siperligi + ClusterScreen_Mesh (-0.36, +0.624, 0.985)
+    make_box("Cluster_Hood", (0.40, 0.16, 0.18), loc=(-0.36, 0.675, 0.995), mat=mats["dash"], parent=parent, bevel=0.025, smooth=True)
+    make_box("Cluster_Bezel", (0.355, 0.025, 0.16), loc=(-0.36, 0.635, 0.985), rot=(-0.12, 0.0, 0.0), mat=mats["roof_black"], parent=parent, bevel=0.006)
+    make_uv_screen("ClusterScreen_Mesh", 0.335, 0.140, loc=(-0.36, 0.624, 0.985), rot=(-0.12, 0.0, 0.0), mat=mats["screen_cluster"], parent=parent)
+
+    # 9.3 inc DriveLink Nav Tablet + NavScreen_Mesh (0.04, +0.49, 0.96)
+    nav_rot = (-0.12, 0.0, 0.16)  # hafif surucuye donuk
+    make_box("NavTablet_Body", (0.205, 0.026, 0.282), loc=(0.04, 0.504, 0.96), rot=nav_rot, mat=mats["roof_black"], parent=parent, bevel=0.008, smooth=True)
+    make_uv_screen("NavScreen_Mesh", 0.176, 0.252, loc=(0.04, 0.490, 0.96), rot=nav_rot, mat=mats["screen_nav"], parent=parent)
+
+    # 3 adet krom halkali klima dugmesi
+    for idx, dx in enumerate((-0.055, 0.04, 0.135)):
+        make_cylinder(f"ClimateDial_Ring_{idx}", 0.024, 0.018, segments=20, loc=(dx, 0.525, 0.775), axis="Y", mat=mats["chrome"], parent=parent)
+        make_cylinder(f"ClimateDial_Knob_{idx}", 0.019, 0.022, segments=20, loc=(dx, 0.520, 0.775), axis="Y", mat=mats["roof_black"], parent=parent)
+
+    # Orta Konsol + Vites Kolu (GearShifter_Pivot: 0.03, +0.29, 0.62)
+    make_box("CenterConsole_Tunnel", (0.27, 1.08, 0.34), loc=(0.01, 0.10, 0.45), mat=mats["dash"], parent=parent, bevel=0.028, smooth=True)
+    make_box("CenterConsole_Armrest", (0.22, 0.36, 0.075), loc=(0.01, -0.34, 0.645), mat=mats["leather"], parent=parent, bevel=0.022, smooth=True)
+
+    shifter_pivot = make_empty("GearShifter_Pivot", loc=(0.03, 0.29, 0.62), parent=parent)
+    make_cylinder("Shifter_Boot", 0.048, 0.075, segments=16, loc=(0.0, 0.0, 0.035), radius2=0.016, mat=mats["leather"], parent=shifter_pivot)
+    make_cylinder("Shifter_Shaft", 0.009, 0.095, segments=12, loc=(0.0, 0.0, 0.095), mat=mats["chrome"], parent=shifter_pivot)
+    make_cylinder("Shifter_Knob", 0.024, 0.052, segments=18, loc=(0.0, 0.0, 0.145), radius2=0.020, mat=mats["leather"], parent=shifter_pivot)
+
+    # El freni kolu
+    make_box("Handbrake_Lever", (0.032, 0.21, 0.034), loc=(0.085, 0.02, 0.635), rot=(0.24, 0.0, 0.0), mat=mats["leather"], parent=parent, bevel=0.009, smooth=True)
+
+    # --- 2) Direksiyon Kolonu, Direksiyon ve Sinyal Kolu ---
+    # Three.js: (-0.36, 0.85, -0.37), tilt -0.25 rad -> Blender: (-0.36, +0.37, 0.85), rot_x = -0.25
+    make_cylinder("Steering_ColumnShroud", 0.056, 0.24, segments=18, loc=(-0.36, 0.48, 0.88), rot=(-0.25, 0.0, 0.0), axis="Y", mat=mats["dash"], parent=parent)
+
+    steer_pivot = make_empty("SteeringWheel_Pivot", loc=(-0.36, 0.37, 0.85), rot=(-0.25, 0.0, 0.0), parent=parent)
+    make_torus_xz("Steering_Rim", 0.174, 0.0185, maj_seg=36, min_seg=14, mat=mats["leather"], parent=steer_pivot)
+    # Orta gobek + 3 kol + krom alt U detay + Nova V amblem
+    make_cylinder("Steering_AirbagHub", 0.068, 0.052, segments=24, loc=(0.0, 0.015, 0.0), axis="Y", mat=mats["leather"], parent=steer_pivot)
+    make_box("Steering_Spoke_L", (0.125, 0.024, 0.034), loc=(-0.105, 0.012, 0.0), mat=mats["roof_black"], parent=steer_pivot, bevel=0.006, smooth=True)
+    make_box("Steering_Spoke_R", (0.125, 0.024, 0.034), loc=(0.105, 0.012, 0.0), mat=mats["roof_black"], parent=steer_pivot, bevel=0.006, smooth=True)
+    make_box("Steering_Spoke_BotL", (0.022, 0.022, 0.115), loc=(-0.028, 0.012, -0.105), rot=(0.0, -0.12, 0.0), mat=mats["chrome"], parent=steer_pivot, bevel=0.005, smooth=True)
+    make_box("Steering_Spoke_BotR", (0.022, 0.022, 0.115), loc=(0.028, 0.012, -0.105), rot=(0.0, 0.12, 0.0), mat=mats["chrome"], parent=steer_pivot, bevel=0.005, smooth=True)
+    make_cylinder("Steering_EmblemRing", 0.022, 0.008, segments=20, loc=(0.0, -0.014, 0.0), axis="Y", mat=mats["chrome"], parent=steer_pivot)
+    make_box("Steering_EmblemWing", (0.032, 0.010, 0.006), loc=(0.0, -0.016, 0.0), mat=mats["amber"], parent=steer_pivot)
+
+    stalk_pivot = make_empty("SignalStalk_Pivot", loc=(-0.44, 0.44, 0.875), parent=parent)
+    make_cylinder("SignalStalk_Arm", 0.009, 0.125, segments=12, loc=(-0.062, 0.0, 0.0), axis="X", mat=mats["roof_black"], parent=stalk_pivot)
+
+    # --- 3) Ic Dikiz Aynasi (MirrorGlass_Center: 0.02, +0.42, 1.38) ---
+    make_pillar("CenterMirror_Stalk", (0.02, 0.44, 1.415), (0.02, 0.435, 1.385), 0.020, 0.022, mat=mats["roof_black"], parent=parent)
+    make_box("CenterMirror_Housing", (0.246, 0.026, 0.070), loc=(0.02, 0.434, 1.380), mat=mats["roof_black"], parent=parent, bevel=0.010, smooth=True)
+    make_uv_screen("MirrorGlass_Center", 0.232, 0.058, loc=(0.02, 0.420, 1.380), rot=(0.0, 0.0, 0.0), mat=mats["mirror"], parent=parent)
+
+    # --- 4) On Sportif Koltuklar + Arka Koltuk + Kapi Ic Panelleri ---
+    for side, sname in ((-1.0, "Driver"), (1.0, "Passenger")):
+        sx = side * 0.36
+        # Minder + yan destekler
+        make_box(f"Seat_{sname}_Cushion", (0.48, 0.48, 0.11), loc=(sx, -0.14, 0.44), rot=(0.06, 0.0, 0.0), mat=mats["seat_fabric"], parent=parent, bevel=0.035, smooth=True)
+        make_box(f"Seat_{sname}_Back", (0.46, 0.12, 0.60), loc=(sx, -0.40, 0.74), rot=(-0.22, 0.0, 0.0), mat=mats["seat_fabric"], parent=parent, bevel=0.035, smooth=True)
+        make_box(f"Seat_{sname}_Headrest", (0.22, 0.10, 0.19), loc=(sx, -0.49, 1.13), rot=(-0.12, 0.0, 0.0), mat=mats["leather"], parent=parent, bevel=0.03, smooth=True)
+        # Yan koltuk destekleri
+        for bside in (-1.0, 1.0):
+            make_box(f"Seat_{sname}_Bolster_{'R' if bside > 0 else 'L'}", (0.085, 0.14, 0.44), loc=(sx + bside * 0.22, -0.35, 0.70), rot=(-0.22, 0.0, bside * 0.18), mat=mats["leather"], parent=parent, bevel=0.025, smooth=True)
+
+        # Kapi ic panelleri ve kol dayama
+        make_box(f"DoorCard_{sname}", (0.065, 1.10, 0.56), loc=(side * 0.785, 0.14, 0.64), mat=mats["dash"], parent=parent, bevel=0.015, smooth=True)
+        make_box(f"DoorArmrest_{sname}", (0.095, 0.58, 0.065), loc=(side * 0.745, 0.02, 0.67), mat=mats["leather"], parent=parent, bevel=0.018, smooth=True)
+
+    # Arka koltuk sirasi (dikiz aynasindan gercekci kabin gorunumu icin)
+    make_box("RearSeat_Cushion", (1.32, 0.46, 0.13), loc=(0.0, -0.92, 0.46), mat=mats["seat_fabric"], parent=parent, bevel=0.035, smooth=True)
+    make_box("RearSeat_Back", (1.30, 0.13, 0.56), loc=(0.0, -1.16, 0.76), rot=(-0.20, 0.0, 0.0), mat=mats["seat_fabric"], parent=parent, bevel=0.035, smooth=True)
+    for hx in (-0.42, 0.0, 0.42):
+        make_box(f"RearHeadrest_{hx:.1f}", (0.20, 0.09, 0.16), loc=(hx, -1.23, 1.11), mat=mats["leather"], parent=parent, bevel=0.025, smooth=True)
+
+
+# -----------------------------------------------------------------------------
+# 7. ISIK, SURUCU KAMERASI VE VIEWPORT AYARI
+# -----------------------------------------------------------------------------
+def setup_preview_studio():
+    # Gunes isigi
+    sun_data = bpy.data.lights.new("Studio_Sun", type="SUN")
+    sun_data.energy = 3.2
+    sun_obj = bpy.data.objects.new("Studio_Sun", sun_data)
+    sun_obj.rotation_euler = (math.radians(48), math.radians(15), math.radians(38))
+    bpy.context.scene.collection.objects.link(sun_obj)
+
+    # Surucu gozu kamerasi (Three.js: -0.36, 1.18, +0.24 -> Blender: -0.36, -0.24, 1.18)
+    cam_data = bpy.data.cameras.new("DriverEye_PreviewCam")
+    cam_data.lens_unit = "FOV"
+    cam_data.angle = math.radians(76.0)
+    cam_data.clip_start = 0.05
+    cam_obj = bpy.data.objects.new("DriverEye_PreviewCam", cam_data)
+    cam_obj.location = (-0.36, -0.24, 1.18)
+    cam_obj.rotation_euler = (math.radians(84.0), 0.0, 0.0)
+    bpy.context.scene.collection.objects.link(cam_obj)
+    bpy.context.scene.camera = cam_obj
+
+    # 3D Viewport'u Material Preview moduna al
+    for window in bpy.context.window_manager.windows:
+        for area in window.screen.areas:
+            if area.type == "VIEW_3D":
+                for space in area.spaces:
+                    if space.type == "VIEW_3D":
+                        space.shading.type = "MATERIAL"
+
+
+# -----------------------------------------------------------------------------
+# 8. ANA CALISTIRMA
+# -----------------------------------------------------------------------------
+def main():
+    clear_scene()
+    mats = create_materials()
+
+    chassis_rig = make_empty("ChassisRig")
+    exterior_group = make_empty("ExteriorBody_Group", parent=chassis_rig)
+    interior_group = make_empty("InteriorOnly_Group", parent=chassis_rig)
+
+    build_exterior(mats, exterior_group)
+    build_wheels(mats, exterior_group)
+    build_interior(mats, interior_group)
+    setup_preview_studio()
+
+    print(f"[DriveHabitSim] Nova V modeli basariyla olusturuldu! Toplam obje: {len(bpy.data.objects)}")
+
+    if EXPORT_GLB:
+        try:
+            bpy.ops.export_scene.gltf(
+                filepath=EXPORT_PATH,
+                export_format="GLB",
+                export_yup=True,
+                export_apply=False,
+                export_cameras=False,
+                export_lights=False,
+            )
+            print(f"[DriveHabitSim] GLB disari aktarildi: {EXPORT_PATH}")
+        except Exception as exc:
+            print(f"[DriveHabitSim] GLB export atlandi ({exc}). Dosyayi File > Export > glTF 2.0 ile kaydedebilirsin.")
+
+
+main()
