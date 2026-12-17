@@ -1,5 +1,5 @@
 import * as THREE from "../../vendor/three/three.module.js";
-import { CIRCUIT, VEHICLE_SPECS, DESTINATION_COORDS, DESTINATIONS, HIGHWAY, SIGNAL_STATES } from "./constants.js";
+import { CITY_MAP, VEHICLE_SPECS, DESTINATION_COORDS, DESTINATIONS, SIGNAL_STATES } from "./constants.js";
 
 function createDialFaceTexture(tempText) {
     const c = document.createElement("canvas");
@@ -540,78 +540,107 @@ export function buildVehicleCockpit(labels) {
         lastNavUpdate = nowMs;
 
         const ctx = navCtx;
-        // Daytime GPS Map Cream/Light Canvas
-        ctx.fillStyle = "#ebe7df";
+        // Daytime GPS Map Meadow Canvas matching curved city map
+        ctx.fillStyle = "#cde0be";
         ctx.fillRect(0, 0, 320, 480);
 
-        // Subtle urban city block patches
-        ctx.fillStyle = "#dfd9ce";
-        ctx.fillRect(62, 145, 196, 150);
+        const mapX = (wx) => 160 + (wx / 285) * 146;
+        const mapZ = (wz) => 246 + (wz / 205) * 164;
 
-        // Map viewport covering both City Loop and O-4 Highway (x:-335..335, z:-420..150)
-        const mapX = (wx) => 160 + (wx / 345) * 142;
-        const mapZ = (wz) => 240 + ((wz + 135) / 305) * 170;
+        // 1. Central-North Sehir Parki & Pond
+        ctx.fillStyle = "#9fd896";
+        ctx.beginPath();
+        ctx.ellipse(mapX(4), mapZ(-84), 22, 26, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#38bdf8";
+        ctx.beginPath();
+        ctx.arc(mapX(4), mapZ(-88), 7, 0, Math.PI * 2);
+        ctx.fill();
 
-        // 1. O-4 Highway Loop (top half of map)
-        const hwOffsetSide = HIGHWAY.halfX + HIGHWAY.cornerRadius;
-        const hwOffsetZ = HIGHWAY.halfZ + HIGHWAY.cornerRadius;
+        // 2. Diagonal Winding Blue River
+        ctx.strokeStyle = "#2563eb";
+        ctx.lineWidth = 11;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.beginPath();
+        CITY_MAP.riverPoints.forEach((pt, idx) => {
+            const sx = mapX(pt.x);
+            const sz = mapZ(pt.z);
+            if (idx === 0) ctx.moveTo(sx, sz);
+            else ctx.lineTo(sx, sz);
+        });
+        ctx.stroke();
+
+        // 3. Curved Roads (drawn over river to form Bridge #1 & Bridge #2)
+        ctx.lineCap = "round";
+        for (const road of CITY_MAP.roads) {
+            ctx.beginPath();
+            road.samples.forEach((pt, idx) => {
+                const sx = mapX(pt.x);
+                const sz = mapZ(pt.z);
+                if (idx === 0) ctx.moveTo(sx, sz);
+                else ctx.lineTo(sx, sz);
+            });
+            if (road.closed) ctx.closePath();
+            ctx.strokeStyle = "#64748b";
+            ctx.lineWidth = 8.5;
+            ctx.stroke();
+            ctx.strokeStyle = "#ffffff";
+            ctx.lineWidth = 5.5;
+            ctx.stroke();
+        }
+
+        // 4. Red Roadblock Ticks on Unconnected Edge Spurs
+        ctx.strokeStyle = "#ef4444";
+        ctx.lineWidth = 3;
+        for (const bar of CITY_MAP.barriers) {
+            const bx = mapX(bar.x);
+            const bz = mapZ(bar.z);
+            ctx.beginPath();
+            ctx.moveTo(bx - Math.cos(bar.yaw) * 5, bz + Math.sin(bar.yaw) * 5);
+            ctx.lineTo(bx + Math.cos(bar.yaw) * 5, bz - Math.sin(bar.yaw) * 5);
+            ctx.stroke();
+        }
+
+        // 5. SE Roundabout
+        const rb = CITY_MAP.roundabout;
         ctx.strokeStyle = "#64748b";
-        ctx.lineWidth = 14;
-        ctx.beginPath();
-        ctx.roundRect(
-            mapX(-hwOffsetSide),
-            mapZ(HIGHWAY.centerZ - hwOffsetZ),
-            mapX(hwOffsetSide) - mapX(-hwOffsetSide),
-            mapZ(HIGHWAY.centerZ + hwOffsetZ) - mapZ(HIGHWAY.centerZ - hwOffsetZ),
-            18
-        );
-        ctx.stroke();
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 9;
-        ctx.stroke();
-
-        // 2. Connector Ramps (East +78 & West -78)
-        ctx.strokeStyle = "#ffffff";
-        ctx.lineWidth = 6;
-        ctx.beginPath();
-        ctx.moveTo(mapX(HIGHWAY.ramps.westX), mapZ(-104));
-        ctx.lineTo(mapX(HIGHWAY.ramps.westX), mapZ(-220));
-        ctx.moveTo(mapX(HIGHWAY.ramps.eastX), mapZ(-104));
-        ctx.lineTo(mapX(HIGHWAY.ramps.eastX), mapZ(-220));
-        ctx.stroke();
-
-        // 3. City Boulevard Loop
-        const offsetSide = CIRCUIT.halfX + CIRCUIT.cornerRadius;
-        const offsetStraight = CIRCUIT.halfZ + CIRCUIT.cornerRadius;
-        ctx.strokeStyle = "#94a3b8";
-        ctx.lineWidth = 12;
-        ctx.beginPath();
-        ctx.roundRect(
-            mapX(-offsetSide),
-            mapZ(-offsetStraight),
-            mapX(offsetSide) - mapX(-offsetSide),
-            mapZ(offsetStraight) - mapZ(-offsetStraight),
-            16
-        );
-        ctx.stroke();
-        ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 8;
+        ctx.beginPath();
+        ctx.arc(mapX(rb.x), mapZ(rb.z), 11, 0, Math.PI * 2);
         ctx.stroke();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 5.5;
+        ctx.stroke();
+        ctx.fillStyle = "#4ade80";
+        ctx.beginPath();
+        ctx.arc(mapX(rb.x), mapZ(rb.z), 6.5, 0, Math.PI * 2);
+        ctx.fill();
 
-        // Parking Bay & Fuel Station Markers
-        ctx.fillStyle = "#2563eb";
-        ctx.fillRect(mapX(-28), mapZ(CIRCUIT.parkingZone.minZ), 26, 12);
-        ctx.fillStyle = "#ffffff";
+        // 6. District Badges
+        const badges = [
+            { x: CITY_MAP.landmarks.hospital.x, z: CITY_MAP.landmarks.hospital.z, color: "#dc2626", text: "+" },
+            { x: CITY_MAP.landmarks.police.x, z: CITY_MAP.landmarks.police.z, color: "#1d4ed8", text: "K" },
+            { x: CITY_MAP.landmarks.supermarket.x, z: CITY_MAP.landmarks.supermarket.z, color: "#eab308", text: "M" },
+            { x: CITY_MAP.landmarks.parkingBay.x, z: CITY_MAP.landmarks.parkingBay.z, color: "#2563eb", text: "P" },
+            { x: CITY_MAP.landmarks.school.x, z: CITY_MAP.landmarks.school.z, color: "#0284c7", text: "O" },
+            { x: CITY_MAP.landmarks.postOffice.x, z: CITY_MAP.landmarks.postOffice.z, color: "#d97706", text: "P" },
+            { x: CITY_MAP.landmarks.fireStation.x, z: CITY_MAP.landmarks.fireStation.z, color: "#b91c1c", text: "İ" },
+            { x: CITY_MAP.landmarks.fuelStation.x, z: CITY_MAP.landmarks.fuelStation.z, color: "#16a34a", text: "B" }
+        ];
         ctx.font = "800 9px Inter, sans-serif";
         ctx.textAlign = "center";
-        ctx.fillText("P", mapX(-15), mapZ(CIRCUIT.parkingZone.minZ + 18));
+        ctx.textBaseline = "middle";
+        for (const b of badges) {
+            const bx = mapX(b.x);
+            const bz = mapZ(b.z);
+            ctx.fillStyle = b.color;
+            ctx.fillRect(bx - 7, bz - 7, 14, 14);
+            ctx.fillStyle = "#ffffff";
+            ctx.fillText(b.text, bx, bz + 0.5);
+        }
 
-        ctx.fillStyle = "#16a34a";
-        ctx.fillRect(mapX(116), mapZ(-204), 28, 13);
-        ctx.fillStyle = "#ffffff";
-        ctx.fillText("PETROL", mapX(130), mapZ(-186));
-
-        // Active GPS Route Line (dashed cyan to active destination)
+        // 7. Active GPS Route Line (dashed cyan to active destination)
         const destCoord = DESTINATION_COORDS[state.activeDestination];
         if (destCoord) {
             ctx.save();
@@ -630,15 +659,15 @@ export function buildVehicleCockpit(labels) {
             ctx.fill();
         }
 
-        // AI Vehicles
-        ctx.fillStyle = "#475569";
+        // 8. AI Vehicles
+        ctx.fillStyle = "#334155";
         for (const car of aiCars) {
             ctx.beginPath();
-            ctx.arc(mapX(car.x), mapZ(car.z), 2.5, 0, Math.PI * 2);
+            ctx.arc(mapX(car.x), mapZ(car.z), 2.3, 0, Math.PI * 2);
             ctx.fill();
         }
 
-        // Player Blue GPS Arrow
+        // 9. Player Blue GPS Arrow
         const px = mapX(state.x);
         const pz = mapZ(state.z);
         ctx.save();
@@ -663,10 +692,11 @@ export function buildVehicleCockpit(labels) {
         ctx.fillStyle = "#f8fafc";
         ctx.font = "700 13px Inter, sans-serif";
         ctx.textAlign = "left";
+        ctx.textBaseline = "alphabetic";
         const navDist = state.getDestinationDistanceMeters();
         const navHeader = state.activeDestination === DESTINATIONS.FUEL_STATION
             ? `${labels["js.nav.fuel"] || "OTOPETROL"}${navDist !== null ? ` · ${navDist}m` : ""}`
-            : (labels["js.nav.ready"] || "DRIVELINK NAV");
+            : `${labels["js.nav.ready"] || "DRIVELINK NAV"}${navDist !== null ? ` · ${navDist}m` : ""}`;
         ctx.fillText(navHeader, 14, 27);
         ctx.textAlign = "right";
         ctx.fillStyle = "#38bdf8";

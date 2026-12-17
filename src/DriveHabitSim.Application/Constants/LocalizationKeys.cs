@@ -42,11 +42,20 @@ public static class LocalizationKeys
     public const string MapDestHighway = "map.dest.highway";
     public const string MapDestParking = "map.dest.parking";
     public const string MapDestCity = "map.dest.city";
+    public const string MapDestHospital = "map.dest.hospital";
+    public const string MapDestSchool = "map.dest.school";
+    public const string MapDestSupermarket = "map.dest.supermarket";
+    public const string MapDestPolice = "map.dest.police";
+    public const string MapDestFire = "map.dest.fire";
+    public const string MapDestPost = "map.dest.post";
+    public const string MapDestTrain = "map.dest.train";
     public const string MapDistanceAway = "map.distance_away";
     public const string MapYouAreHere = "map.you_are_here";
     public const string MapLegendCity = "map.legend.city";
     public const string MapLegendHighway = "map.legend.highway";
     public const string MapLegendFuel = "map.legend.fuel";
+    public const string MapLegendRiver = "map.legend.river";
+    public const string MapLegendRoundabout = "map.legend.roundabout";
     public const string MapGoHighway = "map.go_highway";
 
     public const string HudScore = "hud.score";

@@ -1,12 +1,18 @@
 import * as THREE from "../../vendor/three/three.module.js";
-import { CIRCUIT, HIGHWAY } from "./constants.js";
 import { cloneExteriorForTraffic } from "./carModelLoader.js";
+import { sampleCatmullRom } from "./constants.js";
 
 const CAR_COLORS = [0xe2e8f0, 0x2563eb, 0xdc2626, 0x059669, 0xf8fafc, 0x64748b, 0xd97706];
 
 function createAiCarMesh(colorHex) {
     const group = new THREE.Group();
-    const bodyMat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.28, metalness: 0.55 });
+    const bodyMat = new THREE.MeshPhysicalMaterial({
+        color: colorHex,
+        roughness: 0.22,
+        metalness: 0.45,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08
+    });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.12, metalness: 0.65 });
     const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.85 });
     const rimMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.3, metalness: 0.8 });
@@ -32,22 +38,11 @@ function createAiCarMesh(colorHex) {
     const rearBumper = frontBumper.clone();
     rearBumper.position.z = 2.06;
 
-    const mirrorL = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.09, 0.10), bodyMat);
-    mirrorL.position.set(-0.96, 0.88, -0.58);
-    const mirrorR = mirrorL.clone();
-    mirrorR.position.x = 0.96;
-
-    const wheelGeo = new THREE.CylinderGeometry(0.31, 0.31, 0.22, 16);
+    const wheelGeo = new THREE.CylinderGeometry(0.31, 0.31, 0.22, 14);
     wheelGeo.rotateZ(Math.PI / 2);
-    const rimGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.23, 12);
+    const rimGeo = new THREE.CylinderGeometry(0.19, 0.19, 0.23, 10);
     rimGeo.rotateZ(Math.PI / 2);
-    const wheelCoords = [
-        [-0.86, 0.31, -1.28],
-        [0.86, 0.31, -1.28],
-        [-0.86, 0.31, 1.28],
-        [0.86, 0.31, 1.28]
-    ];
-    for (const [wx, wy, wz] of wheelCoords) {
+    for (const [wx, wy, wz] of [[-0.86, 0.31, -1.28], [0.86, 0.31, -1.28], [-0.86, 0.31, 1.28], [0.86, 0.31, 1.28]]) {
         const w = new THREE.Mesh(wheelGeo, tireMat);
         w.position.set(wx, wy, wz);
         const r = new THREE.Mesh(rimGeo, rimMat);
@@ -56,9 +51,7 @@ function createAiCarMesh(colorHex) {
     }
 
     const headMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
-    const tailMat = new THREE.MeshBasicMaterial({ color: 0x7f1d1d });
-    const plateMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
-
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0x991b1b, emissive: 0x7f1d1d, emissiveIntensity: 0.7 });
     const hlL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.11, 0.05), headMat);
     hlL.position.set(-0.62, 0.56, -2.08);
     const hlR = hlL.clone();
@@ -66,28 +59,97 @@ function createAiCarMesh(colorHex) {
 
     const tlL = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.05), tailMat);
     tlL.position.set(-0.60, 0.66, 2.08);
-    const tlR = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.12, 0.05), tailMat);
-    tlR.position.set(0.60, 0.66, 2.08);
+    const tlR = tlL.clone();
+    tlR.position.x = 0.60;
 
-    const rearPlate = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.11, 0.03), plateMat);
-    rearPlate.position.set(0, 0.48, 2.10);
-    const frontPlate = rearPlate.clone();
-    frontPlate.position.z = -2.10;
-
-    group.add(
-        lowerBody, hoodSlope, cabinRoof, glassWrap,
-        frontBumper, rearBumper, mirrorL, mirrorR,
-        hlL, hlR, tlL, tlR, rearPlate, frontPlate
-    );
+    group.add(lowerBody, hoodSlope, cabinRoof, glassWrap, frontBumper, rearBumper, hlL, hlR, tlL, tlR);
     return { group, tailMat };
 }
+
+function buildCurvedPath(controlPts, rightLaneOffset = 2.4, reverse = false) {
+    const basePts = reverse ? [...controlPts].reverse() : controlPts;
+    const sampled = sampleCatmullRom(basePts, true, 14);
+    const offsetPts = sampled.map((pt) => {
+        const rx = -pt.tz;
+        const rz = pt.tx;
+        return [pt.x + rx * rightLaneOffset, pt.z + rz * rightLaneOffset];
+    });
+
+    const segs = [];
+    let totalLen = 0;
+    for (let i = 0; i < offsetPts.length; i++) {
+        const a = offsetPts[i];
+        const b = offsetPts[(i + 1) % offsetPts.length];
+        const dx = b[0] - a[0];
+        const dz = b[1] - a[1];
+        const len = Math.hypot(dx, dz);
+        if (len < 0.01) continue;
+        segs.push({
+            ax: a[0],
+            az: a[1],
+            bx: b[0],
+            bz: b[1],
+            tx: dx / len,
+            tz: dz / len,
+            len,
+            startD: totalLen
+        });
+        totalLen += len;
+    }
+
+    return { segs, totalLen };
+}
+
+function sampleClosedPath(distMeters, path) {
+    const dNorm = ((distMeters % path.totalLen) + path.totalLen) % path.totalLen;
+    for (let i = 0; i < path.segs.length; i++) {
+        const s = path.segs[i];
+        if (dNorm <= s.startD + s.len || i === path.segs.length - 1) {
+            const localT = Math.max(0, Math.min(1, (dNorm - s.startD) / s.len));
+            return {
+                x: s.ax + (s.bx - s.ax) * localT,
+                z: s.az + (s.bz - s.az) * localT,
+                tx: s.tx,
+                tz: s.tz
+            };
+        }
+    }
+    return { x: 0, z: 0, tx: 1, tz: 0 };
+}
+
+function buildRoundaboutWaypoints() {
+    const pts = [];
+    for (let i = 0; i < 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        pts.push([135 + Math.cos(a) * 20.0, 108 - Math.sin(a) * 20.0]);
+    }
+    return pts;
+}
+
+const HOSPITAL_PTS = [[-248, -110], [-216, -162], [-145, -166], [-98, -124], [-94, -70], [-136, -24], [-164, 6], [-224, -32], [-252, -74]];
+const MAIN_BRIDGES_PTS = [
+    [-164, 6], [-130, -32], [-94, -70], [-56, -106], [-14, -142], [44, -154],
+    [116, -146], [192, -162], [244, -114], [240, -36], [200, 38], [156, 88],
+    [135, 88], [116, 94], [96, 62], [54, 14], [8, -2], [-32, 30], [-72, 60], [-126, 46]
+];
+const KARAKOL_PTS = [[-164, 6], [-130, -32], [-94, -70], [-64, -22], [-32, 30], [-72, 60], [-126, 46]];
+const SW_RES_PTS = [[-164, 6], [-236, 56], [-244, 134], [-184, 174], [-96, 154], [-34, 176], [18, 152], [26, 100], [-32, 30], [-72, 60], [-126, 46]];
+
+const TRAFFIC_PATHS = {
+    hospitalCw: buildCurvedPath(HOSPITAL_PTS, 2.2, false),
+    hospitalCcw: buildCurvedPath(HOSPITAL_PTS, 2.2, true),
+    mainBridgesCw: buildCurvedPath(MAIN_BRIDGES_PTS, 2.6, false),
+    mainBridgesCcw: buildCurvedPath(MAIN_BRIDGES_PTS, 2.6, true),
+    karakolCw: buildCurvedPath(KARAKOL_PTS, 2.2, false),
+    swResCcw: buildCurvedPath(SW_RES_PTS, 2.0, true),
+    roundaboutCcw: buildCurvedPath(buildRoundaboutWaypoints(), 0, false)
+};
 
 export class TrafficSystem {
     constructor(scene) {
         this.scene = scene;
         this.vehicles = [];
-        this.spawnCityVehicles();
-        this.spawnHighwayVehicles();
+        this.spawnVehicles();
     }
 
     upgradeToFbxModels(fbxTemplate) {
@@ -103,42 +165,56 @@ export class TrafficSystem {
         });
     }
 
-    spawnCityVehicles() {
+    spawnVehicles() {
         const specs = [
-            { lane: 0, angle: 0.3, speed: 15.5 },
-            { lane: 0, angle: 2.2, speed: 16.0 },
-            { lane: 0, angle: 4.4, speed: 15.0 },
-            { lane: 1, angle: 1.0, speed: 12.2 },
-            { lane: 1, angle: 3.2, speed: 12.8 },
-            { lane: 1, angle: 5.3, speed: 12.0 },
-            { lane: 2, angle: 0.24, speed: 15.5 },
-            { lane: 2, angle: 2.7, speed: 15.0 },
-            { lane: 2, angle: 4.9, speed: 15.8 },
-            { lane: 3, angle: 0.72, speed: 12.5 },
-            { lane: 3, angle: 3.7, speed: 12.0 },
-            { lane: 3, angle: 5.8, speed: 12.4 }
+            // Hospital Oval Loop (4 cars)
+            { pathKey: "hospitalCw", frac: 0.12, speed: 11.2 },
+            { pathKey: "hospitalCw", frac: 0.62, speed: 11.5 },
+            { pathKey: "hospitalCcw", frac: 0.35, speed: 11.0 },
+            { pathKey: "hospitalCcw", frac: 0.85, speed: 11.4 },
+
+            // Main Twin-Bridge & School Ring Boulevard (8 cars)
+            { pathKey: "mainBridgesCw", frac: 0.04, speed: 13.5 },
+            { pathKey: "mainBridgesCw", frac: 0.28, speed: 14.0 },
+            { pathKey: "mainBridgesCw", frac: 0.52, speed: 13.2 },
+            { pathKey: "mainBridgesCw", frac: 0.76, speed: 12.8 },
+            { pathKey: "mainBridgesCcw", frac: 0.14, speed: 13.8 },
+            { pathKey: "mainBridgesCcw", frac: 0.39, speed: 13.4 },
+            { pathKey: "mainBridgesCcw", frac: 0.65, speed: 14.2 },
+            { pathKey: "mainBridgesCcw", frac: 0.90, speed: 13.0 },
+
+            // Karakol Loop (4 cars)
+            { pathKey: "karakolCw", frac: 0.10, speed: 11.0 },
+            { pathKey: "karakolCw", frac: 0.35, speed: 11.2 },
+            { pathKey: "karakolCw", frac: 0.60, speed: 10.8 },
+            { pathKey: "karakolCw", frac: 0.85, speed: 11.4 },
+
+            // SW Residential & Fire Station Loop (4 cars)
+            { pathKey: "swResCcw", frac: 0.08, speed: 10.5 },
+            { pathKey: "swResCcw", frac: 0.33, speed: 10.8 },
+            { pathKey: "swResCcw", frac: 0.58, speed: 10.2 },
+            { pathKey: "swResCcw", frac: 0.83, speed: 10.6 },
+
+            // SE Roundabout Circulation (2 cars)
+            { pathKey: "roundaboutCcw", frac: 0.15, speed: 7.8 },
+            { pathKey: "roundaboutCcw", frac: 0.65, speed: 7.8 }
         ];
 
         specs.forEach((s, idx) => {
+            const path = TRAFFIC_PATHS[s.pathKey];
+            const distM = s.frac * path.totalLen;
+            const pos = sampleClosedPath(distM, path);
             const { group, tailMat } = createAiCarMesh(CAR_COLORS[idx % CAR_COLORS.length]);
-            const laneOffset = CIRCUIT.laneCenters[s.lane];
-            const dir = s.lane <= 1 ? -1 : 1;
-            const pos = this.paramToLoop(s.angle, laneOffset, CIRCUIT, 0, 0);
 
             group.position.set(pos.x, 0, pos.z);
-            group.rotation.y = Math.atan2(-pos.tx * dir, -pos.tz * dir);
+            group.rotation.y = Math.atan2(-pos.tx, -pos.tz);
             this.scene.add(group);
 
             this.vehicles.push({
-                id: `city-${idx}`,
-                network: "city",
-                loopCfg: CIRCUIT,
-                centerX: 0,
-                centerZ: 0,
-                lane: s.lane,
-                laneOffset,
-                dir,
-                sParam: s.angle,
+                id: `ai-${idx}`,
+                pathKey: s.pathKey,
+                path,
+                distM,
                 targetSpeed: s.speed,
                 speed: s.speed,
                 x: pos.x,
@@ -148,127 +224,6 @@ export class TrafficSystem {
                 tailMat
             });
         });
-    }
-
-    spawnHighwayVehicles() {
-        // 6-lane O-4 Motorway: lanes 0,1,2 outer = CCW (-1, Eastbound on South straight); lanes 3,4,5 inner = CW (+1)
-        const specs = [
-            { lane: 0, angle: 4.4, speed: 31.5 }, // fast lane Eastbound
-            { lane: 0, angle: 1.4, speed: 32.0 },
-            { lane: 1, angle: 3.6, speed: 27.5 }, // middle lane Eastbound
-            { lane: 1, angle: 5.4, speed: 27.0 },
-            { lane: 2, angle: 3.2, speed: 23.0 }, // slow lane Eastbound
-            { lane: 2, angle: 0.7, speed: 23.5 },
-            { lane: 3, angle: 0.4, speed: 31.5 }, // fast lane CW
-            { lane: 4, angle: 2.3, speed: 27.5 },
-            { lane: 4, angle: 4.8, speed: 27.0 },
-            { lane: 5, angle: 1.1, speed: 22.8 }
-        ];
-
-        specs.forEach((s, idx) => {
-            const { group, tailMat } = createAiCarMesh(CAR_COLORS[(idx + 2) % CAR_COLORS.length]);
-            const laneOffset = HIGHWAY.laneCenters[s.lane];
-            const dir = s.lane <= 2 ? -1 : 1;
-            const pos = this.paramToLoop(s.angle, laneOffset, HIGHWAY, HIGHWAY.centerX, HIGHWAY.centerZ);
-
-            group.position.set(pos.x, 0, pos.z);
-            group.rotation.y = Math.atan2(-pos.tx * dir, -pos.tz * dir);
-            this.scene.add(group);
-
-            this.vehicles.push({
-                id: `hwy-${idx}`,
-                network: "highway",
-                loopCfg: HIGHWAY,
-                centerX: HIGHWAY.centerX,
-                centerZ: HIGHWAY.centerZ,
-                lane: s.lane,
-                laneOffset,
-                dir,
-                sParam: s.angle,
-                targetSpeed: s.speed,
-                speed: s.speed,
-                x: pos.x,
-                z: pos.z,
-                yaw: group.rotation.y,
-                group,
-                tailMat
-            });
-        });
-    }
-
-    paramToLoop(theta, laneOffset, cfg, centerX, centerZ) {
-        const t = ((theta % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
-        const straightX = cfg.halfX * 2;
-        const straightZ = cfg.halfZ * 2;
-        const r = cfg.cornerRadius + laneOffset;
-        const arcLen = 0.5 * Math.PI * r;
-        const totalLen = 2 * straightX + 2 * straightZ + 4 * arcLen;
-        let d = (t / (Math.PI * 2)) * totalLen;
-
-        if (d < straightX) {
-            return { x: centerX - cfg.halfX + d, z: centerZ - (cfg.halfZ + r), tx: 1, tz: 0, totalLen };
-        }
-        d -= straightX;
-
-        if (d < arcLen) {
-            const a = -Math.PI / 2 + (d / arcLen) * (Math.PI / 2);
-            return {
-                x: centerX + cfg.halfX + Math.cos(a) * r,
-                z: centerZ - cfg.halfZ + Math.sin(a) * r,
-                tx: -Math.sin(a),
-                tz: Math.cos(a),
-                totalLen
-            };
-        }
-        d -= arcLen;
-
-        if (d < straightZ) {
-            return { x: centerX + cfg.halfX + r, z: centerZ - cfg.halfZ + d, tx: 0, tz: 1, totalLen };
-        }
-        d -= straightZ;
-
-        if (d < arcLen) {
-            const a = (d / arcLen) * (Math.PI / 2);
-            return {
-                x: centerX + cfg.halfX + Math.cos(a) * r,
-                z: centerZ + cfg.halfZ + Math.sin(a) * r,
-                tx: -Math.sin(a),
-                tz: Math.cos(a),
-                totalLen
-            };
-        }
-        d -= arcLen;
-
-        if (d < straightX) {
-            return { x: centerX + cfg.halfX - d, z: centerZ + cfg.halfZ + r, tx: -1, tz: 0, totalLen };
-        }
-        d -= straightX;
-
-        if (d < arcLen) {
-            const a = Math.PI / 2 + (d / arcLen) * (Math.PI / 2);
-            return {
-                x: centerX - cfg.halfX + Math.cos(a) * r,
-                z: centerZ + cfg.halfZ + Math.sin(a) * r,
-                tx: -Math.sin(a),
-                tz: Math.cos(a),
-                totalLen
-            };
-        }
-        d -= arcLen;
-
-        if (d < straightZ) {
-            return { x: centerX - (cfg.halfX + r), z: centerZ + cfg.halfZ - d, tx: 0, tz: -1, totalLen };
-        }
-        d -= straightZ;
-
-        const a = Math.PI + (d / arcLen) * (Math.PI / 2);
-        return {
-            x: centerX - cfg.halfX + Math.cos(a) * r,
-            z: centerZ - cfg.halfZ + Math.sin(a) * r,
-            tx: -Math.sin(a),
-            tz: Math.cos(a),
-            totalLen
-        };
     }
 
     update(dt, player, trafficLights) {
@@ -285,30 +240,27 @@ export class TrafficSystem {
 
         for (const v of this.vehicles) {
             let desiredSpeed = v.targetSpeed;
+            const vfX = -Math.sin(v.yaw);
+            const vfZ = -Math.cos(v.yaw);
 
-            if (v.network === "city") {
-                for (const tl of trafficLights) {
-                    if (tl.state === "red" || tl.state === "amber") {
-                        const dz = Math.abs(v.z - tl.z);
-                        if (dz < 8.5) {
-                            const stopLineX = v.dir === 1 ? tl.stopX : (tl.ccwStopX ?? tl.stopX);
-                            const dxToStop = (stopLineX - v.x) * v.dir * tl.cwDir;
-                            if (dxToStop > 1.0 && dxToStop < 20.0) {
-                                desiredSpeed = 0;
-                            }
-                        }
+            for (const tl of trafficLights) {
+                if (tl.state === "red" || tl.state === "amber") {
+                    const dx = tl.x - v.x;
+                    const dz = tl.z - v.z;
+                    const fwdDist = dx * vfX + dz * vfZ;
+                    const sideDist = Math.abs(dx * vfZ - dz * vfX);
+                    if (sideDist < 9.0 && fwdDist > 9.0 && fwdDist < 22.0) {
+                        desiredSpeed = 0;
                     }
                 }
             }
 
             const relToPlayerX = player.x - v.x;
             const relToPlayerZ = player.z - v.z;
-            const vfX = -Math.sin(v.yaw);
-            const vfZ = -Math.cos(v.yaw);
             const aheadPlayer = relToPlayerX * vfX + relToPlayerZ * vfZ;
             const lateralPlayer = Math.abs(relToPlayerX * vfZ - relToPlayerZ * vfX);
             let hardStopForPlayer = false;
-            if (aheadPlayer > 0 && aheadPlayer < 24 && lateralPlayer < 2.4) {
+            if (aheadPlayer > 0 && aheadPlayer < 22 && lateralPlayer < 2.4) {
                 desiredSpeed = Math.min(desiredSpeed, Math.max(0, Math.abs(player.speedMs) - 1.5));
                 if (aheadPlayer < 5.6 && lateralPlayer < 2.2) {
                     desiredSpeed = 0;
@@ -317,12 +269,14 @@ export class TrafficSystem {
             }
 
             for (const other of this.vehicles) {
-                if (other.id === v.id || other.network !== v.network || other.lane !== v.lane) continue;
+                if (other.id === v.id) continue;
                 const ox = other.x - v.x;
                 const oz = other.z - v.z;
+                if (Math.abs(ox) > 22 || Math.abs(oz) > 22) continue;
                 const forwardD = ox * vfX + oz * vfZ;
-                if (forwardD > 0 && forwardD < 20) {
-                    desiredSpeed = Math.min(desiredSpeed, other.speed * 0.85);
+                const lateralD = Math.abs(ox * vfZ - oz * vfX);
+                if (forwardD > 0 && forwardD < 18 && lateralD < 2.2) {
+                    desiredSpeed = Math.min(desiredSpeed, forwardD < 6.5 ? 0 : other.speed * 0.85);
                 }
             }
 
@@ -338,14 +292,11 @@ export class TrafficSystem {
                 v.tailMat.emissiveIntensity = isBraking ? 2.2 : 0.65;
             }
 
-            const sample = this.paramToLoop(v.sParam, v.laneOffset, v.loopCfg, v.centerX, v.centerZ);
-            const dParam = ((v.speed * clampedDt) / sample.totalLen) * Math.PI * 2 * v.dir;
-            v.sParam = ((v.sParam + dParam) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2);
-
-            const nextPos = this.paramToLoop(v.sParam, v.laneOffset, v.loopCfg, v.centerX, v.centerZ);
+            v.distM = ((v.distM + v.speed * clampedDt) % v.path.totalLen + v.path.totalLen) % v.path.totalLen;
+            const nextPos = sampleClosedPath(v.distM, v.path);
             v.x = nextPos.x;
             v.z = nextPos.z;
-            v.yaw = Math.atan2(-nextPos.tx * v.dir, -nextPos.tz * v.dir);
+            v.yaw = Math.atan2(-nextPos.tx, -nextPos.tz);
             v.group.position.set(v.x, 0, v.z);
             v.group.rotation.y = v.yaw;
 

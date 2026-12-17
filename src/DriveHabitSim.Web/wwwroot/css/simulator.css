@@ -659,6 +659,15 @@ html, body {
     gap: var(--space-2);
 }
 
+.dest-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 256px;
+    overflow-y: auto;
+    padding-right: 4px;
+}
+
 .dest-card {
     appearance: none;
     width: 100%;
@@ -666,7 +675,7 @@ html, body {
     align-items: center;
     justify-content: space-between;
     gap: var(--space-2);
-    padding: 9px 10px;
+    padding: 6px 9px;
     background-color: var(--bg-elevated);
     color: var(--text-primary);
     border: 1px solid var(--border-subtle);
@@ -713,5 +722,8 @@ html, body {
 }
 
 .dot-hwy { background-color: #64748B; }
-.dot-city { background-color: #EAB308; }
+.dot-barrier { background-color: #EF4444; }
+.dot-city { background-color: #CBD5E1; }
+.dot-roundabout { background-color: #22C55E; }
+.dot-river { background-color: #2563EB; }
 .dot-fuel { background-color: #16A34A; }

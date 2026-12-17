@@ -402,13 +402,13 @@ public partial class Simulator
 
     protected static string FormatMapX(double wx)
     {
-        double sx = 280.0 + wx * 0.72;
+        double sx = 280.0 + wx * 0.96;
         return sx.ToString("0.0", CultureInfo.InvariantCulture);
     }
 
     protected static string FormatMapY(double wz)
     {
-        double sy = 320.0 + wz * 0.68;
+        double sy = 200.0 + wz * 0.96;
         return sy.ToString("0.0", CultureInfo.InvariantCulture);
     }
 
@@ -445,12 +445,84 @@ public partial class Simulator
 
     private static (double x, double z)? GetDestinationCoords(DestinationType dest) => dest switch
     {
-        DestinationType.FuelStation => (144.0, -191.0),
-        DestinationType.Highway => (0.0, -212.0),
-        DestinationType.ParkingBay => (-5.0, 125.0),
-        DestinationType.CityCenter => (0.0, -98.75),
+        DestinationType.FuelStation => (214.0, 88.0),
+        DestinationType.Highway => (44.0, -154.0),
+        DestinationType.ParkingBay => (128.0, -116.0),
+        DestinationType.CityCenter => (135.0, 108.0),
+        DestinationType.Hospital => (-178.0, -94.0),
+        DestinationType.School => (182.0, -104.0),
+        DestinationType.Supermarket => (72.0, -88.0),
+        DestinationType.PoliceStation => (-98.0, 2.0),
+        DestinationType.FireStation => (-24.0, 96.0),
+        DestinationType.PostOffice => (116.0, -2.0),
+        DestinationType.TrainStation => (4.0, -84.0),
         _ => null
     };
+
+    private static string BuildCatmullRomSvgPath(IReadOnlyList<(double x, double z)> pts, bool closed = false)
+    {
+        int n = pts.Count;
+        if (n < 2) return string.Empty;
+
+        int segCount = closed ? n : n - 1;
+        var sb = new System.Text.StringBuilder();
+        bool started = false;
+
+        (double x, double z) GetPt(int idx) =>
+            closed ? pts[((idx % n) + n) % n] : pts[Math.Clamp(idx, 0, n - 1)];
+
+        const int steps = 8;
+        for (int i = 0; i < segCount; i++)
+        {
+            var p0 = GetPt(i - 1);
+            var p1 = GetPt(i);
+            var p2 = GetPt(i + 1);
+            var p3 = GetPt(i + 2);
+
+            int maxS = (i == segCount - 1 && !closed) ? steps : steps - 1;
+            for (int s = 0; s <= maxS; s++)
+            {
+                double t = s / (double)steps;
+                double t2 = t * t;
+                double t3 = t2 * t;
+                double wx = 0.5 * ((2 * p1.x) + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3);
+                double wz = 0.5 * ((2 * p1.z) + (-p0.z + p2.z) * t + (2 * p0.z - 5 * p1.z + 4 * p2.z - p3.z) * t2 + (-p0.z + 3 * p1.z - 3 * p2.z + p3.z) * t3);
+                double sx = 280.0 + wx * 0.96;
+                double sy = 200.0 + wz * 0.96;
+                sb.Append(started ? " L " : "M ");
+                sb.Append(sx.ToString("0.0", CultureInfo.InvariantCulture));
+                sb.Append(' ');
+                sb.Append(sy.ToString("0.0", CultureInfo.InvariantCulture));
+                started = true;
+            }
+        }
+        if (closed) sb.Append(" Z");
+        return sb.ToString();
+    }
+
+    protected static readonly string SvgRiverPath = BuildCatmullRomSvgPath(
+        [(-108, -210), (-88, -145), (-66, -100), (-36, -55), (-22, -5), (6, 48), (44, 102), (60, 155), (70, 210)]);
+
+    protected static readonly string[] SvgRoadPaths =
+    [
+        BuildCatmullRomSvgPath([(-248, -110), (-216, -162), (-145, -166), (-98, -124), (-94, -70), (-136, -24), (-164, 6), (-224, -32), (-252, -74)], closed: true),
+        BuildCatmullRomSvgPath([(-164, 6), (-130, -32), (-94, -70), (-56, -106), (-14, -142), (44, -154), (116, -146), (192, -162), (244, -114), (240, -36), (200, 38), (156, 88)]),
+        BuildCatmullRomSvgPath([(-164, 6), (-126, 46), (-72, 60), (-32, 30), (8, -2), (54, 14), (96, 62), (118, 92)]),
+        BuildCatmullRomSvgPath([(-94, -70), (-64, -22), (-32, 30)]),
+        BuildCatmullRomSvgPath([(116, -146), (134, -84), (166, -24), (162, 42), (146, 84)]),
+        BuildCatmullRomSvgPath([(8, -2), (38, -48), (86, -40), (134, -84)]),
+        BuildCatmullRomSvgPath([(-164, 6), (-236, 56), (-244, 134), (-184, 174), (-96, 154), (-34, 176), (18, 152), (26, 100), (-32, 30)]),
+        BuildCatmullRomSvgPath([(-164, 6), (-128, 76), (-72, 114), (-18, 152)]),
+        BuildCatmullRomSvgPath([(158, 116), (210, 134), (266, 136)]),
+        // Unconnected edge spurs (closed with red roadblock bars)
+        BuildCatmullRomSvgPath([(-186, -162), (-186, -196)]),
+        BuildCatmullRomSvgPath([(88, -148), (88, -196)]),
+        BuildCatmullRomSvgPath([(-248, -74), (-276, -54)]),
+        BuildCatmullRomSvgPath([(-164, 6), (-276, 18)]),
+        BuildCatmullRomSvgPath([(-34, 176), (-34, 198)]),
+        BuildCatmullRomSvgPath([(126, 132), (118, 198)]),
+        BuildCatmullRomSvgPath([(240, -36), (276, -14)])
+    ];
 
     protected string FormatSignedDegrees(double deg)
     {

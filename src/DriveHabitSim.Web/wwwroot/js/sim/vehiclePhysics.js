@@ -1,14 +1,13 @@
 import {
-    CIRCUIT,
+    CITY_MAP,
     VEHICLE_SPECS,
     DESTINATION_COORDS,
     DESTINATIONS,
     DRIVE_MODES,
-    HIGHWAY,
     SIGNAL_STATES,
     TRANSMISSION_MODES,
-    projectToCircuit,
-    projectToHighway
+    getRiverCenterX,
+    projectToRoadNetwork
 } from "./constants.js";
 
 export class VehiclePhysics {
@@ -21,20 +20,20 @@ export class VehiclePhysics {
         this.transmissionMode = transmissionMode;
 
         if (driveMode === DRIVE_MODES.REVERSE_PARKING) {
-            // Position near South parking practice bay facing West, ready to reverse into stall
-            this.x = 12;
-            this.z = CIRCUIT.parkingZone.minZ + 7.2;
-            this.yaw = Math.PI * 0.5;
+            // Position beside parking practice bay between Supermarket & School
+            this.x = 128;
+            this.z = -140;
+            this.yaw = -Math.PI * 0.5;
         } else if (driveMode === DRIVE_MODES.HIGHWAY_CRUISE) {
-            // Eastbound O-4 Motorway right lane heading toward OtoPetrol & East curves
-            this.x = -120;
-            this.z = HIGHWAY.centerZ + HIGHWAY.halfZ + HIGHWAY.cornerRadius + HIGHWAY.laneCenters[2]; // -211.0
+            // Eastbound sweeping North Boulevard right lane toward School Ring
+            this.x = 12;
+            this.z = -148;
             this.yaw = -Math.PI * 0.5;
         } else {
-            // North avenue right-hand CW slow lane (Lane 3): yellow median on LEFT, curb on RIGHT
-            this.x = -55;
-            this.z = -(CIRCUIT.halfZ + CIRCUIT.cornerRadius - 5.25); // -98.75
-            this.yaw = -Math.PI * 0.5;
+            // Sweeping avenue right-hand lane heading NE toward Bridge #1, Hospital on left, Police Station on right
+            this.x = -126;
+            this.z = -36;
+            this.yaw = -0.78;
         }
 
         this.fuelLiters = 12.5; // Starts at ~32% so learner experiences fuel consumption & station trip
@@ -69,7 +68,9 @@ export class VehiclePhysics {
 
         this.elapsedSeconds = 0;
         this.distanceMeters = 0;
-        this.previousLaneIndex = this.computeLaneInfo().laneIndex;
+        const initialLane = this.computeLaneInfo();
+        this.previousLaneIndex = initialLane.laneIndex;
+        this.previousRoadId = initialLane.roadId;
         this.justChangedLane = false;
         this.laneChangeDirection = 0;
         this.ranRedLightFlag = false;
@@ -130,99 +131,7 @@ export class VehiclePhysics {
     }
 
     computeLaneInfo() {
-        const fs = HIGHWAY.fuelStation;
-        const inFuelStation =
-            this.x >= fs.minX &&
-            this.x <= fs.maxX &&
-            this.z >= fs.minZ &&
-            this.z <= fs.maxZ;
-
-        if (inFuelStation) {
-            return {
-                laneIndex: 5,
-                laneOffset: 0,
-                speedLimitKmh: 20,
-                inParkingLot: true,
-                inFuelStation: true,
-                onHighway: false
-            };
-        }
-
-        const inParkingLot =
-            this.x >= CIRCUIT.parkingZone.minX &&
-            this.x <= CIRCUIT.parkingZone.maxX &&
-            this.z >= CIRCUIT.parkingZone.minZ &&
-            this.z <= CIRCUIT.parkingZone.maxZ;
-
-        if (inParkingLot) {
-            return {
-                laneIndex: 4,
-                laneOffset: 0,
-                speedLimitKmh: 20,
-                inParkingLot: true,
-                inFuelStation: false,
-                onHighway: false
-            };
-        }
-
-        const onEastRamp = Math.abs(this.x - HIGHWAY.ramps.eastX) < 9.0 && this.z < -105 && this.z > -219;
-        const onWestRamp = Math.abs(this.x - HIGHWAY.ramps.westX) < 9.0 && this.z < -105 && this.z > -219;
-        if (onEastRamp || onWestRamp) {
-            const rampCenterX = onEastRamp ? HIGHWAY.ramps.eastX : HIGHWAY.ramps.westX;
-            const localX = this.x - rampCenterX;
-            const laneOffset = localX >= 0 ? localX - 3.7 : localX + 3.7;
-            return {
-                laneIndex: localX >= 0 ? 1 : 2,
-                laneOffset,
-                speedLimitKmh: 70,
-                inParkingLot: false,
-                inFuelStation: false,
-                onHighway: false,
-                onRamp: true
-            };
-        }
-
-        if (this.z < -185) {
-            const proj = projectToHighway(this.x, this.z);
-            let bestIdx = 0;
-            let bestDist = Infinity;
-            for (let i = 0; i < HIGHWAY.laneCenters.length; i++) {
-                const d = Math.abs(proj.signedOffset - HIGHWAY.laneCenters[i]);
-                if (d < bestDist) {
-                    bestDist = d;
-                    bestIdx = i;
-                }
-            }
-            return {
-                laneIndex: bestIdx,
-                laneOffset: proj.signedOffset - HIGHWAY.laneCenters[bestIdx],
-                speedLimitKmh: 120,
-                inParkingLot: false,
-                inFuelStation: false,
-                onHighway: true
-            };
-        }
-
-        const proj = projectToCircuit(this.x, this.z);
-        let bestIdx = 0;
-        let bestDist = Infinity;
-        for (let i = 0; i < CIRCUIT.laneCenters.length; i++) {
-            const d = Math.abs(proj.signedOffset - CIRCUIT.laneCenters[i]);
-            if (d < bestDist) {
-                bestDist = d;
-                bestIdx = i;
-            }
-        }
-
-        const speedLimitKmh = Math.abs(this.x) < 70 && this.z < -85 ? 70 : 50;
-        return {
-            laneIndex: bestIdx,
-            laneOffset: proj.signedOffset - CIRCUIT.laneCenters[bestIdx],
-            speedLimitKmh,
-            inParkingLot: false,
-            inFuelStation: false,
-            onHighway: false
-        };
+        return projectToRoadNetwork(this.x, this.z);
     }
 
     step(dt, input, trafficLightStates, obstacles, aiVehicles) {
@@ -233,7 +142,7 @@ export class VehiclePhysics {
         // Fuel pump proximity & refueling state
         this.justCompletedRefuel = false;
         let nearPump = false;
-        for (const p of HIGHWAY.fuelStation.pumps) {
+        for (const p of CITY_MAP.fuelStation.pumps) {
             if (Math.hypot(this.x - p.x, this.z - p.z) < 4.5) {
                 nearPump = true;
                 break;
@@ -510,13 +419,27 @@ export class VehiclePhysics {
         let nextX = this.x + forwardX * this.speedMs * clampedDt;
         let nextZ = this.z + forwardZ * this.speedMs * clampedDt;
 
-        // Check static world boundaries, obstacle collisions & solid AI vehicle-to-vehicle collisions
+        // Check static world boundaries, river banks (bridges pass cleanly), obstacle collisions & AI capsule collisions
         let collision = false;
-        if (Math.abs(nextX) > 350 || nextZ > 148 || nextZ < -428) {
+        const b = CITY_MAP.bounds;
+        if (nextX < b.minX || nextX > b.maxX || nextZ < b.minZ || nextZ > b.maxZ) {
             collision = true;
-            nextX = Math.max(-350, Math.min(350, nextX));
-            nextZ = Math.max(-428, Math.min(148, nextZ));
+            nextX = Math.max(b.minX, Math.min(b.maxX, nextX));
+            nextZ = Math.max(b.minZ, Math.min(b.maxZ, nextZ));
             this.speedMs *= -0.15;
+        }
+
+        // Diagonal river bank protection when not crossing on Bridge #1 or Bridge #2
+        const onBridge = CITY_MAP.bridges.some((br) => Math.hypot(nextX - br.x, nextZ - br.z) < 24);
+        if (!onBridge) {
+            const rx = getRiverCenterX(nextZ);
+            const riverDist = nextX - rx;
+            const bankMin = CITY_MAP.riverHalfWidth + 0.8;
+            if (Math.abs(riverDist) < bankMin) {
+                collision = true;
+                nextX = rx + (riverDist >= 0 ? bankMin : -bankMin);
+                this.speedMs *= -0.12;
+            }
         }
 
         if (obstacles && obstacles.length > 0) {
@@ -600,40 +523,45 @@ export class VehiclePhysics {
         this.bodyPitch += (targetPitch - this.bodyPitch) * Math.min(1, clampedDt * 9);
         this.bodyRoll += (targetRoll - this.bodyRoll) * Math.min(1, clampedDt * 9);
 
-        // 5. Lane Change Detection
+        // 5. Lane Change Detection (only on same continuous road)
         const laneInfo = this.computeLaneInfo();
         this.justChangedLane = false;
         this.laneChangeDirection = 0;
 
-        if (!laneInfo.inParkingLot && !laneInfo.onRamp && laneInfo.laneIndex !== this.previousLaneIndex) {
+        if (
+            !laneInfo.inParkingLot &&
+            !laneInfo.onRoundabout &&
+            laneInfo.roadId !== "offroad" &&
+            laneInfo.roadId === this.previousRoadId &&
+            laneInfo.laneIndex !== this.previousLaneIndex
+        ) {
             const prev = this.previousLaneIndex;
             const curr = laneInfo.laneIndex;
-            if (laneInfo.onHighway) {
-                const sameHwyCCW = (prev <= 2 && curr <= 2);
-                const sameHwyCW = (prev >= 3 && curr >= 3 && prev <= 5 && curr <= 5);
-                if (sameHwyCCW || sameHwyCW) {
+            if (laneInfo.isSixLane) {
+                const sameHwyEast = (prev <= 2 && curr <= 2);
+                const sameHwyWest = (prev >= 3 && curr >= 3 && prev <= 5 && curr <= 5);
+                if (sameHwyEast || sameHwyWest) {
                     this.justChangedLane = true;
                     this.laneChangeDirection = curr > prev ? 1 : -1;
                 }
             } else {
-                const sameSideCCW = (prev <= 1 && curr <= 1);
-                const sameSideCW = (prev >= 2 && curr >= 2 && prev < 4 && curr < 4);
-                if (sameSideCCW || sameSideCW) {
+                const sameDirPos = (prev <= 1 && curr <= 1);
+                const sameDirNeg = (prev >= 2 && curr >= 2 && prev < 4 && curr < 4);
+                if (sameDirPos || sameDirNeg) {
                     this.justChangedLane = true;
                     this.laneChangeDirection = curr > prev ? 1 : -1;
                 }
             }
-            this.previousLaneIndex = curr;
-        } else if (laneInfo.laneIndex !== this.previousLaneIndex) {
-            this.previousLaneIndex = laneInfo.laneIndex;
         }
+        this.previousLaneIndex = laneInfo.laneIndex;
+        this.previousRoadId = laneInfo.roadId;
 
         // 6. Traffic Light Violation Detection
         this.ranRedLightFlag = false;
         if (trafficLightStates && Math.abs(this.speedMs) > 1.5) {
             for (const light of trafficLightStates) {
-                const distZ = Math.abs(this.z - light.z);
-                if (distZ < 9.0 && Math.abs(this.x - light.stopX) < 1.8) {
+                const dInter = Math.hypot(this.x - light.x, this.z - light.z);
+                if (dInter < 8.5) {
                     const lastTick = this.lastIntersectionCrossed.get(light.id) || -10;
                     if (light.state === "red" && (this.elapsedSeconds - lastTick) > 6) {
                         this.ranRedLightFlag = true;
