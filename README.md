@@ -8,6 +8,10 @@
 
 ![DriveHabitSim — Nova V 3D Sürüş Simülatörü Oynanış](docs/gameplay.gif)
 
+### Oyun Haritası (`Harita [N]`)
+
+![DriveHabitSim — Kavisli Şehir Haritası, Nehir Köprüleri ve Döner Kavşak](docs/map.png)
+
 ---
 
 ## Özellikler
