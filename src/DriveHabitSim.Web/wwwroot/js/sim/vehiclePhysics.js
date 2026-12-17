@@ -46,6 +46,10 @@ export class VehiclePhysics {
 
         this.speedMs = 0;
         this.steeringWheelDeg = 0; // -450 (left) .. +450 (right)
+        this.steeringWheelVelDeg = 0;
+        this.steerHoldTimer = 0;
+        this.centerDetentTimer = 0;
+        this.lastSteerAxisSign = 0;
         this.frontWheelRad = 0;
         this.rpm = VEHICLE_SPECS.idleRpm;
         this.autoGear = "D";
@@ -262,34 +266,113 @@ export class VehiclePhysics {
             this.blinkerOn = false;
         }
 
-        // 1. Multi-turn Steering Wheel Physics (-450 .. +450 deg)
+        // 1. Realistic Stick-Slip Caster, On-Center Alignment & 0° Center Detent (-450 .. +450 deg)
         const absSpeedKmh = Math.abs(this.speedMs) * 3.6;
         if (input.directWheelDeg !== null) {
             // Direct mouse or hardware wheel mapping
             const diff = input.directWheelDeg - this.steeringWheelDeg;
             this.steeringWheelDeg += diff * Math.min(1, clampedDt * 14);
+            this.steeringWheelVelDeg = 0;
+            this.steerHoldTimer = 0;
+            this.centerDetentTimer = 0;
+            this.lastSteerAxisSign = 0;
         } else if (Math.abs(input.steerAxis) > 0.01) {
-            // Speed-sensitive hand-over-hand turn rate: fast at parking speeds, calm on highway
-            const turnRateDegPerSec = absSpeedKmh < 18
-                ? 440
-                : Math.max(200, 420 - absSpeedKmh * 2.6);
-            this.steeringWheelDeg += input.steerAxis * turnRateDegPerSec * clampedDt;
-        } else if (Math.abs(this.speedMs) > 0.55) {
-            // Natural caster self-centering torque proportional to forward/reverse roll speed
-            const centerRate = Math.min(340, 75 + Math.abs(this.speedMs) * 14);
-            const sign = Math.sign(this.steeringWheelDeg);
-            const stepBack = sign * centerRate * clampedDt;
-            if (Math.abs(stepBack) >= Math.abs(this.steeringWheelDeg)) {
+            const axisSign = Math.sign(input.steerAxis);
+            if (axisSign !== this.lastSteerAxisSign) {
+                this.centerDetentTimer = 0;
+                this.lastSteerAxisSign = axisSign;
+            }
+
+            if (this.centerDetentTimer > 0) {
+                // Brief 0° center catch so tapping back toward straight stops cleanly at 0.0°
+                this.centerDetentTimer = Math.max(0, this.centerDetentTimer - clampedDt);
                 this.steeringWheelDeg = 0;
+                this.steeringWheelVelDeg = 0;
             } else {
-                this.steeringWheelDeg -= stepBack;
+                const returningTowardCenter = axisSign === -Math.sign(this.steeringWheelDeg);
+                const baseRate = absSpeedKmh < 18
+                    ? 420
+                    : Math.max(160, 420 - absSpeedKmh * 2.4);
+                const turnRateDegPerSec = returningTowardCenter ? baseRate * 1.2 : baseRate;
+                const targetVel = input.steerAxis * turnRateDegPerSec;
+                this.steeringWheelVelDeg += (targetVel - this.steeringWheelVelDeg) * Math.min(1, clampedDt * 18);
+
+                const prevDeg = this.steeringWheelDeg;
+                const nextDeg = prevDeg + this.steeringWheelVelDeg * clampedDt;
+                if (Math.abs(prevDeg) > 1.5 && Math.sign(nextDeg) !== Math.sign(prevDeg)) {
+                    this.steeringWheelDeg = 0;
+                    this.steeringWheelVelDeg = 0;
+                    this.centerDetentTimer = 0.18;
+                } else {
+                    this.steeringWheelDeg = nextDeg;
+                }
+            }
+            this.steerHoldTimer = 0.14;
+        } else {
+            this.centerDetentTimer = 0;
+            this.lastSteerAxisSign = 0;
+
+            // Released steering: settle hand velocity first, then apply forward alignment / caster
+            if (this.steerHoldTimer > 0) {
+                this.steeringWheelVelDeg *= Math.max(0, 1 - clampedDt * 22);
+                this.steerHoldTimer = Math.max(0, this.steerHoldTimer - clampedDt);
+                this.steeringWheelDeg += this.steeringWheelVelDeg * clampedDt;
+            } else {
+                const vFwd = Math.max(0, this.speedMs);
+                const absDeg = Math.abs(this.steeringWheelDeg);
+                if (vFwd >= 1.5 && absDeg > 0 && absDeg <= 18) {
+                    // Forward pneumatic-trail on-center stability gently settles small angles to exact 0°
+                    const alignRate = Math.min(70, (12 + vFwd * 2.2) * (absDeg / 10 + 0.35));
+                    const stepBack = alignRate * clampedDt;
+                    if (absDeg <= Math.max(0.5, stepBack)) {
+                        this.steeringWheelDeg = 0;
+                        this.steeringWheelVelDeg = 0;
+                    } else {
+                        this.steeringWheelDeg -= Math.sign(this.steeringWheelDeg) * stepBack;
+                        this.steeringWheelVelDeg = -Math.sign(this.steeringWheelDeg) * alignRate;
+                    }
+                } else if (vFwd >= 0.8 && absDeg >= 0.4) {
+                    const absWheelRad = (absDeg / VEHICLE_SPECS.maxSteeringWheelDeg) * VEHICLE_SPECS.maxFrontWheelRad;
+                    const casterTorque = vFwd * (1.0 + input.throttle * 0.75) * Math.sin(absWheelRad) * 150;
+                    const friction = Math.abs(this.steeringWheelVelDeg) < 12
+                        ? 85
+                        : 8 * Math.min(1, absDeg / 18);
+                    const netTorque = casterTorque - friction;
+
+                    if (netTorque > 0) {
+                        const targetUnwindVel = -Math.sign(this.steeringWheelDeg) * Math.min(310, netTorque * 0.85);
+                        this.steeringWheelVelDeg += (targetUnwindVel - this.steeringWheelVelDeg) * Math.min(1, clampedDt * 6.5);
+                    } else {
+                        this.steeringWheelVelDeg *= Math.max(0, 1 - clampedDt * 14);
+                    }
+
+                    const nextDeg = this.steeringWheelDeg + this.steeringWheelVelDeg * clampedDt;
+                    if (
+                        Math.sign(nextDeg) !== Math.sign(this.steeringWheelDeg) ||
+                        (Math.abs(nextDeg) < 1.5 && Math.abs(this.steeringWheelVelDeg) > 10)
+                    ) {
+                        this.steeringWheelDeg = 0;
+                        this.steeringWheelVelDeg = 0;
+                    } else {
+                        this.steeringWheelDeg = nextDeg;
+                    }
+                } else {
+                    // Stationary, reverse, or already centered: column holds exact lock angle
+                    this.steeringWheelVelDeg *= Math.max(0, 1 - clampedDt * 18);
+                    if (absDeg < 0.05) {
+                        this.steeringWheelVelDeg = 0;
+                    }
+                }
             }
         }
 
-        this.steeringWheelDeg = Math.max(
-            -VEHICLE_SPECS.maxSteeringWheelDeg,
-            Math.min(VEHICLE_SPECS.maxSteeringWheelDeg, this.steeringWheelDeg)
-        );
+        if (this.steeringWheelDeg > VEHICLE_SPECS.maxSteeringWheelDeg) {
+            this.steeringWheelDeg = VEHICLE_SPECS.maxSteeringWheelDeg;
+            if (this.steeringWheelVelDeg > 0) this.steeringWheelVelDeg = 0;
+        } else if (this.steeringWheelDeg < -VEHICLE_SPECS.maxSteeringWheelDeg) {
+            this.steeringWheelDeg = -VEHICLE_SPECS.maxSteeringWheelDeg;
+            if (this.steeringWheelVelDeg < 0) this.steeringWheelVelDeg = 0;
+        }
 
         // Mechanical turn-signal auto-cancel after completing turn
         if (this.signalState === SIGNAL_STATES.LEFT) {
