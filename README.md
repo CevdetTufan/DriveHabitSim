@@ -1,6 +1,6 @@
 # DriveHabitSim — 3D Sürüş Alışkanlığı ve Kokpit Simülatörü
 
-**DriveHabitSim**, tarayıcı üzerinde çalışan, **.NET 9 Blazor Web App (InteractiveServer)** ve yerel **Three.js** modülleri ile geliştirilmiş 3D sürüş alışkanlığı simülatörüdür. Kurgusal kompakt hatchback (**Nova V**) kokpiti içinden gerçekçi çok turlu direksiyon hareketleri, 3 gerçek zamanlı ayna yansıması, şehir içi bulvar, 6 şeritli O-4 otoyolu, interaktif GPS haritası ve akaryakıt istasyonu deneyimi sunar.
+**DriveHabitSim**, tarayıcı üzerinde çalışan, **.NET 9 Blazor Web App (InteractiveServer)** ve yerel **Three.js** modülleri ile geliştirilmiş 3D sürüş alışkanlığı simülatörüdür. Kurgusal kompakt hatchback (**Nova V**) kokpiti içinden gerçekçi çok turlu direksiyon hareketleri, 3 gerçek zamanlı ayna yansıması, **Blender 3D Python (`bpy`/`bmesh`)** betiği ile modellenmiş parlak boyalı trafik araçları, organik kavisli şehir içi yol ağı, nehir köprüleri, döner kavşak, interaktif GPS haritası ve akaryakıt istasyonu deneyimi sunar.
 
 ---
 
@@ -12,17 +12,20 @@
 
 ## Özellikler
 
-- **Gerçekçi Nova V Kokpiti & Çok Turlu Direksiyon (`-450°` / `+450°`)**:
-  - Hıza duyarlı direksiyon dönüş oranı, hareket hâlindeyken doğal **kaster toplama (self-centering)**, dönüş sonrası otomatik sinyal kapatma, 9-3 pozisyonunda direksiyonla birlikte hareket eden 3D sürücü elleri ve kolları.
+- **Gerçekçi Nova V Kokpiti & Doğal Çok Turlu Direksiyon (`-450°` / `+450°`)**:
+  - Kademeli tuş dokunuş rampası, hıza duyarlı dönüş oranı ve açı limiti, dururken/geri viteste çevrilen açıyı sabit tutma, viraj çıkışlarında doğal **kaster + atalet geri toplaması**, `0°` merkez kilidi, otomatik sinyal kapatma ve 9-3 pozisyonunda direksiyonla birlikte hareket eden 3D sürücü elleri/kolları.
   - Gömülü 7 inç dijital gösterge paneli (hız, devir yayı, vites, aktif hız limiti, yakıt barı, direksiyon açı göstergesi) ve 9.3 inç dikey **DriveLink Nav** gündüz GPS ekranı.
 - **Gerçek Zamanlı 3 Ayna & Kör Nokta Uyarısı**:
   - Sol yan ayna, iç dikiz aynası ve sağ yan ayna ayrı `WebGLRenderTarget` kameralarıyla yatay optik yansıma üretir.
   - Yan aynalarda kör nokta algılandığında yanan kehribar kör nokta LED'i ve arayüzden ayna/koltuk yüksekliği kalibrasyonu içerir.
-- **Bağlantılı Şehir İçi & 6 Şeritli O-4 Otoyolu (`120 km/s`)**:
-  - 4 şeritli trafik ışıklı şehir içi bulvar, geri park pratik alanı, doğu/batı bağlantı rampaları ve orta refüj bariyerli 6 şeritli O-4 otoyolu.
-  - Türkiye/Avrupa sağdan akan trafik düzeni ve araçlar arası katı çarpışma fiziği.
+- **Blender 3D Python Script (`car.fbx`) ile Üretilen Dış Trafik Araçları & Işıklandırma**:
+  - Şehirdeki diğer trafik araçları, **Gemini 4 Neon** tarafından **Blender 3D** için sıfırdan yazılan `bpy`/`bmesh` Python betiğiyle üretilip `materials/car.fbx` → `wwwroot/models/car.fbx` olarak dışa aktarılmıştır.
+  - Yerel `FBXLoader` ile yüklenip yükleme sırasında 6 materyal grubuna birleştirilir (araç başına `156 → 6` mesh, 26× daha az çizim çağrısı); `PMREMGenerator` gündüz gökyüzü ortam yansıması (`scene.environment`), parlak boya ve füme camlarla 60 FPS akıcılıkta çalışır.
+- **Organik Kavisli Şehir Ağı, Nehir Köprüleri & Döner Kavşak**:
+  - Catmull-Rom eğrileriyle örülmüş kavisli bulvarlar, çapraz mavi nehir üzerinde 2 ana araç köprüsü, güneydoğuda yeşil adalı **Döner Kavşak**, bağlantısız dış yol uzantılarında kırmızı-beyaz **`YOL KAPALI`** bariyerleri ve sağdan akan çoklu trafik döngüleri.
+  - Şehir bölgeleri: **Hastane**, **Şehir Parkı** (gölet), **Karakol**, **Süpermarket**, **Okul** (koşu pisti ve okul servisleri), **Postane**, **İtfaiye**, **Park Çalışma Alanı**, **Benzin İstasyonu (`OtoPetrol`)** ve **Evler**.
 - **İnteraktif Bölge Haritası & Akaryakıt İstasyonu (`OtoPetrol`)**:
-  - `Harita [N]` (veya `Tab`) ile şehir, otoyol, park alanı ve **OtoPetrol** arasında canlı GPS rota seçimi.
+  - `Harita [N]` (veya `Tab`) ile tüm şehir bölgelerine, döner kavşağa, hastane/okul/park alanı ve **OtoPetrol**'e canlı mesafe ve GPS rota seçimi.
   - Gerçekçi yakıt tüketimi (`39.0 L` depo) ve istasyon pompasına yanaşıp el freni (`Space`) çekerek `F` tuşuyla güvenli yakıt dolumu.
 - **Sürüş Alışkanlığı Koçu & Raporlama**:
   - Ayna-Sinyal-Manevra (MSM) sırası, kör nokta ihlali, şerit takibi, 2 saniye takip mesafesi, hız limiti uyumu, yumuşak direksiyon/fren ve kırmızı ışık ihlallerini canlı puanlar; oturum sonunda kategori bazlı rapor üretir.
@@ -55,7 +58,8 @@ Proje Clean Architecture katmanlarına göre yapılandırılmıştır:
 - `src/DriveHabitSim.Domain`: Saf domain modelleri, `Result<T>`, sürüş alışkanlığı değerlendirme motoru (`DrivingHabitEvaluator`).
 - `src/DriveHabitSim.Application`: Sabitler, yerelleştirme anahtarları (`LocalizationKeys`), DTO'lar ve kullanım senaryosu işleyicileri.
 - `src/DriveHabitSim.Infrastructure`: Thread-safe bellek içi oturum geçmişi deposu ve `TR` / `EN` yerelleştirme sözlüğü.
-- `src/DriveHabitSim.Web`: Blazor InteractiveServer arayüzü, interaktif SVG harita ve yerel Three.js ES6 simülasyon motoru (`wwwroot/js/sim/`).
+- `src/DriveHabitSim.Web`: Blazor InteractiveServer arayüzü, interaktif kavisli SVG harita, yerel Three.js ES6 simülasyon motoru (`wwwroot/js/sim/`, `carModelLoader.js`, `FBXLoader.js`) ve `wwwroot/models/car.fbx`.
+- `materials/car.fbx`: Blender 3D Python betiğiyle üretilen dış araç FBX kaynağı.
 - `tests/DriveHabitSim.Tests`: Sürüş koçu kuralları, oturum geçmişi ve yerelleştirme kapsama testleri (15 xUnit testi).
 
 ---
@@ -84,7 +88,7 @@ Aşağıdaki değerler `README.md` güncellemesi öncesindeki oturum kayıtları
 | **Genel Toplam** | **Çoklu Model (Neon + Hydrogen)** | **252** | **2.159.456** | **38.547.798** | **376.590** | **41.083.844** |
 
 - **Önbellek hariç aktif token tüketimi (Yeni Girdi + Çıktı)**: `2.536.046` token
-- **Not**: Bu `README.md` dosyasının yazıldığı son adımın küçük token miktarı bu ölçümün ardından eklenmiştir.
+- **Not**: İlk kurulum ölçümünün ardından devam eden geliştirme aşamasında dış trafik araçları (`materials/car.fbx`), **Gemini 4 Neon** tarafından **Blender 3D Python (`bpy`/`bmesh`)** betiği ile modellenmiş; ardından `Gemini 4 Neon` + `Gemini 4 Hydrogen` iş birliğiyle IBL gündüz yansıması, 6-mesh çizim optimizasyonu, organik kavisli şehir haritası (2 nehir köprüsü, döner kavşak, kapalı yol bariyerleri) ve kademeli direksiyon fiziği eklenmiştir.
 
 ---
 
